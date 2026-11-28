@@ -41,7 +41,7 @@
             "shift+arrow_right=adjust_selection:right"
             # misc
             "ctrl+shift+p=toggle_command_palette"
-            "escape=end_search"
+            # "escape=end_search"
           ];
           # linux-cgroup = "always"; # Linux-only; enable behind pkgs.stdenv.hostPlatform.isLinux if re-adding
           # linux-cgroup-hard-fail = false;
