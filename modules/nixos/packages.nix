@@ -8,7 +8,6 @@
       gitui
       zellij
       hyperfine
-      ncspot
       mprocs
       playerctl
     ];

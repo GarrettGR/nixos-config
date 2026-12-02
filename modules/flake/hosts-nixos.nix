@@ -70,6 +70,7 @@ in {
         m.homeManager.desktop
         m.homeManager.waybar-laptop
         m.homeManager.zen
+        m.homeManager.soloist
       ];
       hostModule = ../../hosts/hardin-nix;
     };

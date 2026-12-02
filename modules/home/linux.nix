@@ -10,9 +10,6 @@
     lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
       home.pointerCursor.enable = true;
       home.packages = with pkgs; [
-        spotify-player
-        psst
-
         batmon
         keepassxc # look at alternative credential stores (??)
 

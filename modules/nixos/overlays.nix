@@ -7,7 +7,7 @@ _: {
         # (zstd, aws-lc, openssl, ...) over the crates' vendored copies. These
         # packages don't declare pkg-config/zstd/aws-lc yet and fail to build;
         # opt them out until nixpkgs fixes them upstream.
-          prev.lib.genAttrs ["protonup-rs" "asm-lsp" "ncspot"] (
+          prev.lib.genAttrs ["protonup-rs" "asm-lsp"] (
             name: prev.${name}.overrideAttrs {dontCargoUseSystemLibs = true;}
           ))
     ];
