@@ -3,9 +3,9 @@
 {...}: {
   flake.modules.homeManager.dev-gui = {pkgs, ...}: {
     home.packages = with pkgs; [
-      jetbrains.clion
+      # jetbrains.clion
       jetbrains.rust-rover
-      jetbrains.rider
+      # jetbrains.rider
     ];
   };
 }
