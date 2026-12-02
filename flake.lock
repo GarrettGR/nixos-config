@@ -52,6 +52,29 @@
         "type": "github"
       }
     },
+    "atoll": {
+      "inputs": {
+        "flake-parts": [
+          "flake-parts"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796083504,
+        "narHash": "sha256-PXIPjmdTI+p5cScmimdpSD3pq+u7niRR9COMzWQBouc=",
+        "owner": "GarrettGR",
+        "repo": "atoll",
+        "rev": "0dc205a49ef1c44d834b37f23d65e68852fad6bb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "GarrettGR",
+        "repo": "atoll",
+        "type": "github"
+      }
+    },
     "base16": {
       "inputs": {
         "fromYaml": "fromYaml"
@@ -1281,6 +1304,7 @@
     "root": {
       "inputs": {
         "apple-silicon-support": "apple-silicon-support",
+        "atoll": "atoll",
         "determinate": "determinate",
         "disko": "disko",
         "firefox-addons": "firefox-addons",

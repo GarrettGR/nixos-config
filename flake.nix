@@ -90,6 +90,13 @@
 
     stylix.url = "github:danth/stylix";
 
+    # Atoll, the Quickshell desktop shell (modules/home/atoll.nix).
+    atoll = {
+      url = "github:GarrettGR/atoll";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
+    };
+
     nixflix.url = "github:kiriwalawren/nixflix";
   };
 

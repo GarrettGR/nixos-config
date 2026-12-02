@@ -62,13 +62,14 @@ in {
         m.nixos.networking
         m.nixos.packages
         m.nixos.asahi_debug
+        m.nixos.atoll
         # m.nixos.filesystems
         inputs.determinate.nixosModules.default
       ];
       homeModules = [
         m.homeManager.linux
         m.homeManager.desktop
-        m.homeManager.waybar-laptop
+        m.homeManager.atoll
         m.homeManager.zen
         m.homeManager.soloist
       ];
