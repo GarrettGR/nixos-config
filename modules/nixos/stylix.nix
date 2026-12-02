@@ -21,9 +21,19 @@
       # setting since ghostty config keys are last-write-wins.
       opacity = {
         terminal = 0.85;
-        desktop = 0.85; # waybar background
+        desktop = 0.85; # waybar background (quickshell has its own opacity options)
         popups = 0.85; # dunst notifications
         applications = 0.85; # zen-browser chrome/content
+      };
+
+      # Icon theme for GTK/Qt apps and the Quickshell bar (which reads the
+      # theme name from here). Papirus covers tray/app icons far better than
+      # bare hicolor.
+      icons = {
+        enable = true;
+        package = pkgs.papirus-icon-theme;
+        dark = "Papirus-Dark";
+        light = "Papirus-Light";
       };
 
       fonts.monospace = {
