@@ -69,8 +69,10 @@ in {
         (bind "SUPER + CTRL + O" "hl.dsp.workspace.toggle_special(\"obs\")")
         (bind "SUPER + CTRL + SHIFT + O" "hl.dsp.window.move({ workspace = \"special:obs\" })")
 
-        (bind "SUPER + S" (exec "hyprshot -m window -o ~/Pictures/Screenshots/"))
-        (bind "SUPER + SHIFT + S" (exec "hyprshot -m region -z --clipboard-only"))
+        (bind "SUPER + S" (exec "screenshot -m window"))
+        (bind "SUPER + SHIFT + S" (exec "screenshot -m region -z"))
+        (bind "SUPER + ALT + S" (exec "screenshot --annotate -m region -z"))
+        (bind "SUPER + ALT + T" (exec "screenshot-text -m region -z"))
       ]
       ++ (
         builtins.concatLists (builtins.genList (

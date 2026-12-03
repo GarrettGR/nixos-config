@@ -73,6 +73,12 @@
           float = true;
           center = true;
         }
+        {
+          name = "satty";
+          match.class = "^(com\\.gabm\\.satty)$";
+          float = true;
+          center = true;
+        }
       ];
     };
   };

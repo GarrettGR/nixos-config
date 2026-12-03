@@ -9,6 +9,7 @@
     ./monitors.nix
     ./visuals.nix
     ./keymaps.nix
+    ./screenshot.nix
     ./workspaces.nix
     ./gestures.nix
     ./hyprlock.nix
