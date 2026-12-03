@@ -12,6 +12,7 @@ in {
 
   environment.systemPackages = with pkgs; [
     gimp3
+    (blender.override {cudaSupport = true;})
     audacity
     obs-studio
     ffmpeg
