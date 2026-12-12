@@ -1,8 +1,6 @@
 {pkgs, ...}: {
   programs.jetbrains-remote = {
     enable = true;
-    ides = with pkgs.jetbrains; [
-      # clion
-    ];
+    ides = with pkgs.jetbrains; [clion];
   };
 }
