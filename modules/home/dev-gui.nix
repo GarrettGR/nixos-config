@@ -4,8 +4,8 @@
   flake.modules.homeManager.dev-gui = {pkgs, ...}: {
     home.packages = with pkgs; [
       clion
-      jetbrains.rust-rover
-      # jetbrains.rider
+      rust-rover
+      # rider
     ];
   };
 }
