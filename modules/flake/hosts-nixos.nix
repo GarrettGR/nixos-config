@@ -100,10 +100,12 @@ in {
         m.nixos.logitech
         m.nixos.packages
         m.nixos.resolve
+        m.nixos.atoll
       ];
       homeModules = [
         m.homeManager.linux
         m.homeManager.desktop
+        m.homeManager.atoll
         m.homeManager.zen
         m.homeManager.resolve
       ];

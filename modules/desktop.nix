@@ -1,6 +1,7 @@
 # STRICT cross-cutting feature: the Hyprland/Wayland desktop. Carries both its
 # NixOS half (compositor, portals-at-system-level, audio, fonts) and its
-# home-manager half (hypr config, waybar, wallpaper, notifications) in one file.
+# home-manager half (hypr config, wallpaper, applets) in one file. The bar and
+# notifications come from Atoll (home/atoll.nix), which each desktop host adds.
 # Opted into by graphical Linux hosts; absent on servers and darwin.
 {config, ...}: {
   flake.modules.nixos.desktop = {pkgs, ...}: {
@@ -54,11 +55,8 @@
   flake.modules.homeManager.desktop = {pkgs, ...}: {
     imports = [
       ./home/_hypr
-      config.flake.modules.homeManager.waybar
       config.flake.modules.homeManager.awww
     ];
-
-    services.dunst.enable = true;
 
     services.network-manager-applet.enable = true;
 

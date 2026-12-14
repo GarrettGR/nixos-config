@@ -1,6 +1,6 @@
 # Atoll, the Quickshell desktop shell (its own flake input): notch-aware
-# Material 3 bar, control center, notifications (replaces dunst), media and
-# OSD. Replaces waybar on hosts that opt in. Registers both halves under one
+# Material 3 bar, control center, notifications, media and OSD: the bar and
+# notification daemon on every desktop host. Registers both halves under one
 # name; per-host values (notches, CPU clusters) live in the host's home
 # config.
 {inputs, ...}: let

@@ -1,7 +1,7 @@
 # Disk health alerting: smartd for SMART/NVMe health, plus btrfs error
 # counters and scrub failures (which catch silent corruption SMART can't see).
 #
-# Alerts go to the desktop (systembus-notify -> dunst), `wall`, and the journal
+# Alerts go to the desktop (systembus-notify -> Atoll's notifications), `wall`, and the journal
 # (`journalctl -t disk-alert`).
 #
 # Device classes:

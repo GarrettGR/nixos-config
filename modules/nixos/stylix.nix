@@ -21,8 +21,10 @@
       # setting since ghostty config keys are last-write-wins.
       opacity = {
         terminal = 0.85;
-        desktop = 0.85; # waybar background (quickshell has its own opacity options)
-        popups = 0.85; # dunst notifications
+        # desktop/popups feed Stylix's bar and notification targets; Atoll
+        # draws both here and has its own opacity options (home/atoll.nix).
+        desktop = 0.85;
+        popups = 0.85;
         applications = 0.85; # zen-browser chrome/content
       };
 
