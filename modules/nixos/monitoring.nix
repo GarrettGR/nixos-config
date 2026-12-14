@@ -79,6 +79,14 @@
       serviceConfig.RestartSec = "5s";
     };
 
+    # The retry above covers boot, but a switch that restarts tailscaled also
+    # drops the address, and switch-to-configuration reports the exporter as
+    # failed (status 4) before the retry lands. Letting the bind succeed before
+    # the address exists removes the race outright. Host-wide side effect: a
+    # wrong IPv4 listen address in any service no longer fails at bind time,
+    # it just never receives traffic.
+    boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" = lib.mkIf onTailnet 1;
+
     # A no-op where tailscale0 is already trusted (networking.nix); needed on
     # tycho, whose firewall only opens 80/443 publicly.
     networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf onTailnet [ports.${name}];
