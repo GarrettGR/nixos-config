@@ -13,7 +13,12 @@
   # Physical traffic only: tailscale0 would double-count what it carries.
   nic = ''${node}, device!~"lo|veth.*|docker.*|br-.*|virbr.*|vnet.*|tailscale.*"'';
 
-  cpu = window: ''1 - avg by (instance) (rate(node_cpu_seconds_total{${node}, mode="idle"}[${window}]))'';
+  # Idle includes iowait: it's idle time the kernel attributes to a task
+  # waiting on I/O, not work (on hardin it's sometimes 60%+ while htop shows
+  # single digits). Counting it as busy made CPU read far too high.
+  notBusy = ''mode=~"idle|iowait"'';
+  idleSeconds = window: ''sum by (instance, cpu) (rate(node_cpu_seconds_total{${node}, ${notBusy}}[${window}]))'';
+  cpu = window: "1 - avg by (instance) (${idleSeconds window})";
   memory = ''max by (instance) (1 - node_memory_MemAvailable_bytes{${node}} / node_memory_MemTotal_bytes{${node}})'';
 
   # Adds a `basis` label (shown after the host name in legends) saying what a
@@ -476,7 +481,7 @@ in {
       series = [
         {expr = cpu ri;}
         {
-          expr = ''count by (instance) (node_cpu_seconds_total{${node}, mode="idle"}) - sum by (instance) (rate(node_cpu_seconds_total{${node}, mode="idle"}[${ri}]))'';
+          expr = ''count by (instance) (node_cpu_seconds_total{${node}, mode="idle"}) - sum by (instance) (${idleSeconds ri})'';
           legend = "{{instance}} cores busy";
           tooltipOnly = true;
           unit = "none";
