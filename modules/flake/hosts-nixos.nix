@@ -126,7 +126,6 @@ in {
         m.nixos.audiobookshelf
         # cloudflare-tunnel: the university network blocks port 7844, so
         # tycho-nix fronts hyperion's public subdomains instead.
-        m.nixos.gaming
         m.nixos.networking
         m.nixos.monitoring
         m.nixos.nvidia-gpu-exporter

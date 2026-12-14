@@ -1,6 +1,6 @@
 # STRICT feature: Steam + Sunshine game streaming. Deduplicated from the former
 # per-host hosts/{arrakis,hyperion}-nix/packages.nix blocks. Hosts opt in and
-# keep only their unique extras (arrakis creative pkgs, hyperion plasma) locally.
+# keep only their unique extras (e.g. arrakis creative pkgs) locally.
 {...}: {
   flake.modules.nixos.gaming = {
     lib,

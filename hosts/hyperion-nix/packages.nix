@@ -1,7 +1,6 @@
-# hyperion-nix host-local desktop/server bits. Steam + Sunshine now live in the
-# shared gaming module. Runs Plasma via SDDM with autologin.
+# hyperion-nix host-local server bits. Headless: no display manager or desktop
+# session; X11 apps can still be forwarded over SSH.
 {
-  flakeUser,
   pkgs,
   lib,
   ...
@@ -13,20 +12,5 @@
   services.openssh = lib.mkForce {
     enable = true;
     settings.X11Forwarding = true;
-  };
-
-  services = {
-    desktopManager.plasma6.enable = true;
-    displayManager = {
-      sddm = {
-        enable = true;
-        wayland.enable = true;
-      };
-      defaultSession = "plasma";
-      autoLogin = {
-        enable = true;
-        user = flakeUser.name;
-      };
-    };
   };
 }

@@ -1,6 +1,6 @@
 # hyperion-nix host-local config (headless media server). Shared features (base,
-# users, stylix, nvf, nixflix, cloudflare-tunnel, gaming, networking, …) are
-# attached by the builder. Runs Plasma (host-local), not the shared hypr desktop.
+# users, stylix, nvf, nixflix, networking, monitoring, …) are attached by the
+# builder. Headless: no graphical session (see packages.nix).
 {
   pkgs,
   ...
@@ -15,6 +15,9 @@
     loader.efi.canTouchEfiVariables = true;
 
     kernelPackages = pkgs.linuxPackages_latest;
+
+    # Blank the text console after 60s idle so the attached screen goes dark.
+    kernelParams = ["consoleblank=60"];
   };
 
   networking.hostName = "hyperion-nix";
