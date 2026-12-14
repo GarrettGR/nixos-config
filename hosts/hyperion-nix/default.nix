@@ -1,6 +1,6 @@
 # hyperion-nix host-local config (headless media server). Shared features (base,
 # users, stylix, nvf, nixflix, networking, monitoring, …) are attached by the
-# builder. Headless: no graphical session (see packages.nix).
+# builder. Headless by default; Plasma can be started by hand (see packages.nix).
 {
   pkgs,
   ...
