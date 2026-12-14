@@ -69,6 +69,7 @@ in {
         m.nixos.asahi_debug
         m.nixos.steam-asahi
         m.nixos.atoll
+        m.nixos.prometheus-agent
         # m.nixos.filesystems
         inputs.determinate.nixosModules.default
       ];
@@ -102,6 +103,8 @@ in {
         m.nixos.resolve
         m.nixos.atoll
         m.nixos.ddc
+        m.nixos.node-exporter
+        m.nixos.nvidia-gpu-exporter
       ];
       homeModules = [
         m.homeManager.linux
@@ -125,6 +128,8 @@ in {
         # tycho-nix fronts hyperion's public subdomains instead.
         m.nixos.gaming
         m.nixos.networking
+        m.nixos.monitoring
+        m.nixos.nvidia-gpu-exporter
         # m.nixos.filesystems
       ];
       homeModules = [
@@ -136,6 +141,7 @@ in {
 
     tycho-nix = mkNixos {
       system = "x86_64-linux";
+      nixosModules = [m.nixos.node-exporter];
       homeCore = m.homeManager.cli;
       hostModule = ../../hosts/tycho-nix;
     };

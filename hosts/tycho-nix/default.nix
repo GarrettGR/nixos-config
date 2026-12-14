@@ -60,6 +60,7 @@ in {
       "jellyfin.garrettgr.net".extraConfig = proxyToHyperion;
       "audiobooks.garrettgr.net".extraConfig = proxyToHyperion;
       "requests.garrettgr.net".extraConfig = proxyToHyperion;
+      "grafana.garrettgr.net".extraConfig = proxyToHyperion;
     };
   };
 

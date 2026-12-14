@@ -31,6 +31,18 @@
     HandleLidSwitchExternalPower = "ignore";
   };
 
+  monitoring = {
+    scrapeInterval = "15s";
+    targets = {
+      node = ["arrakis-nix" "hyperion-nix" "tycho-nix"];
+      nvidia-gpu = ["arrakis-nix" "hyperion-nix"];
+    };
+    remoteWriteReceiver = true; # hardin-nix pushes via prometheus-agent
+    retentionSize = "50GB"; # ~280GB free on /; 30d retention likely binds first
+    appleSiliconDashboard = true; # host picker + filter to only show hardin / future asahi machines
+    grafana.domain = "grafana.garrettgr.net";
+  };
+
   services.containers = {
     enableDocker = true;
     enableSingularity = false;
