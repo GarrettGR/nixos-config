@@ -66,6 +66,13 @@
       # inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Valve's native ARM64 Steam client, run in a muvm microVM on Asahi
+    # (modules/nixos/steam-asahi.nix).
+    steam-asahi = {
+      url = "github:thatwhichisdev/steam-asahi";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Every JetBrains Marketplace plugin as a derivation, indexed by IDE and
     # version, for jetbrains.plugins.addPlugins (modules/home/dev-gui.nix).
     nix-jetbrains-plugins = {

@@ -67,6 +67,7 @@ in {
         m.nixos.networking
         m.nixos.packages
         m.nixos.asahi_debug
+        m.nixos.steam-asahi
         m.nixos.atoll
         # m.nixos.filesystems
         inputs.determinate.nixosModules.default

@@ -1375,7 +1375,8 @@
         "stylix": "stylix",
         "titdb": "titdb",
         "zen-browser": "zen-browser",
-        "nix-jetbrains-plugins": "nix-jetbrains-plugins"
+        "nix-jetbrains-plugins": "nix-jetbrains-plugins",
+        "steam-asahi": "steam-asahi"
       }
     },
     "rose-pine-hyprcursor": {
@@ -1778,6 +1779,26 @@
       "original": {
         "owner": "nix-community",
         "repo": "nix-jetbrains-plugins",
+        "type": "github"
+      }
+    },
+    "steam-asahi": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797074320,
+        "narHash": "sha256-wZGNIQvSwosn4QeMRRaTAz2OeW7wyS4ntiOn9RODKPk=",
+        "owner": "thatwhichisdev",
+        "repo": "steam-asahi",
+        "rev": "49e00f557a12cda01ca2c4e63c41462e3366f9bd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "thatwhichisdev",
+        "repo": "steam-asahi",
         "type": "github"
       }
     }
