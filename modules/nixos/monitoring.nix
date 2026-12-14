@@ -207,7 +207,11 @@ in {
       })
     ];
   };
-  flake.modules.nixos.nvidia-gpu-exporter = tailnetExporter "nvidia-gpu";
+  flake.modules.nixos.nvidia-gpu-exporter = {
+    key = "nixos-config/monitoring/nvidia-gpu-exporter";
+    imports = [(tailnetExporter "nvidia-gpu")];
+    services.prometheus.exporters.nvidia-gpu.extraFlags = ["--collect.compute-apps"];
+  };
 
   flake.modules.nixos.prometheus-agent = {
     config,
