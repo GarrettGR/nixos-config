@@ -62,11 +62,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796906333,
-        "narHash": "sha256-fTtDoJAjGfncEaQKs1eXkNoj5AzTgdtv/pts17Dtv38=",
+        "lastModified": 1797211261,
+        "narHash": "sha256-4yaCqurhUwuQf+fCBCYPh9XUCUMsrIRpFIycCPziNsE=",
         "owner": "GarrettGR",
         "repo": "atoll",
-        "rev": "6c36db8244e784b50891dca63dbf162009a57950",
+        "rev": "2ea32a40d1747c00e9fff26004e5a0e1b9a55012",
         "type": "github"
       },
       "original": {
