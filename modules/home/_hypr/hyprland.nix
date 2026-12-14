@@ -74,6 +74,14 @@
           center = true;
         }
         {
+          # JetBrains IDEs paint opaque Swing backgrounds, so whole-window
+          # opacity (text included) is the only way to get Hyprland's blur
+          # behind them. Inactive matches decoration.inactive_opacity.
+          name = "jetbrains-translucent";
+          match.class = "^(jetbrains-.*)$";
+          opacity = "0.92 override 0.85 override";
+        }
+        {
           name = "satty";
           match.class = "^(com\\.gabm\\.satty)$";
           float = true;

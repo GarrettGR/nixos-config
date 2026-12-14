@@ -29,9 +29,10 @@
             nixpkgs.hostPlatform = system;
             nixpkgs.config.allowUnfree = true;
             # CLion is flagged insecure (CVE-2026-111497/114938, nixpkgs#590447);
-            # allowed by name so version bumps don't re-break evaluation.
+            # allowed by name so version bumps don't re-break evaluation. The
+            # plugin wrapper (dev-gui) inherits its meta, so it's listed too.
             nixpkgs.config.allowInsecurePredicate = pkg:
-              inputs.nixpkgs.lib.getName pkg == "clion";
+              builtins.elem (inputs.nixpkgs.lib.getName pkg) ["clion" "clion-with-plugins"];
 
             home-manager = {
               useGlobalPkgs = true;

@@ -66,6 +66,13 @@
       # inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Every JetBrains Marketplace plugin as a derivation, indexed by IDE and
+    # version, for jetbrains.plugins.addPlugins (modules/home/dev-gui.nix).
+    nix-jetbrains-plugins = {
+      url = "github:nix-community/nix-jetbrains-plugins";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     zen-browser = {
       url = "github:0xc000022070/zen-browser-flake";
       inputs.nixpkgs.follows = "nixpkgs";

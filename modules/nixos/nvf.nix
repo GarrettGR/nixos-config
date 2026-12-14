@@ -4,7 +4,7 @@
     imports = [inputs.nvf.nixosModules.default];
 
     programs.nvf = {
-      enable = false;
+      enable = true;
       settings = {
         config.vim = {
           viAlias = false;
@@ -151,7 +151,7 @@
           };
 
           notes = {
-            # obsidian.enable = true; # FIXME: neovim fails to build if obsidian is enabled
+            obsidian.enable = true; # FIXME: neovim fails to build if obsidian is enabled
             neorg.enable = false;
             orgmode.enable = false;
             todo-comments.enable = true;
@@ -211,6 +211,36 @@
             tabstop = 2;
             shiftwidth = 2;
           };
+
+          # Transparent background, so the terminal's opacity (stylix.opacity.terminal)
+          # shows through. Stylix's `targets.nvf.transparentBackground` only sets
+          # nvf's `theme.transparent`, which the base16 theme Stylix selects ignores,
+          # so clear the background groups directly. Re-applied on ColorScheme so a
+          # later `:colorscheme` or plugin re-highlight can't bring the bg back.
+          luaConfigPost = ''
+            local transparent_groups = {
+              "Normal", "NormalNC", "NormalFloat", "FloatBorder", "FloatTitle",
+              "SignColumn", "FoldColumn", "LineNr", "CursorLineNr", "EndOfBuffer",
+              "StatusLine", "StatusLineNC", "TabLine", "TabLineFill",
+              "WinBar", "WinBarNC", "WinSeparator", "VertSplit", "MsgArea",
+              "Pmenu", "TelescopeNormal", "TelescopeBorder",
+              "NeoTreeNormal", "NeoTreeNormalNC", "NeoTreeEndOfBuffer",
+              "WhichKeyFloat", "BufferLineFill",
+            }
+            local function clear_bg()
+              for _, group in ipairs(transparent_groups) do
+                local hl = vim.api.nvim_get_hl(0, { name = group, link = false })
+                hl.bg = nil
+                hl.ctermbg = nil
+                vim.api.nvim_set_hl(0, group, hl)
+              end
+            end
+            vim.api.nvim_create_autocmd("ColorScheme", {
+              group = vim.api.nvim_create_augroup("ForceTransparency", { clear = true }),
+              callback = clear_bg,
+            })
+            clear_bg()
+          '';
         };
       };
     };
