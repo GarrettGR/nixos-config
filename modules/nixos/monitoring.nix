@@ -1,89 +1,376 @@
-{...}: {
+# Prometheus + Grafana, in these features:
+#
+#   node-exporter     every monitored host. Exposes node_exporter on the host's
+#                     tailnet address (or loopback if it isn't in `tailnet`).
+#   nvidia-gpu-exporter
+#                     hosts with NVIDIA cards (node_exporter sees nothing of
+#                     them). nvidia-smi based; same exposure as node-exporter.
+#   monitoring        the collector: Prometheus scraping `monitoring.targets`,
+#                     and Grafana. Imports node-exporter itself. Defaults are
+#                     hardin's local Asahi debug stack (1s scrape, loopback
+#                     only); hyperion overrides them to collect the fleet, take
+#                     remote writes, and serve Grafana at
+#                     `monitoring.grafana.domain` (fronted by tycho's Caddy).
+#   prometheus-agent  hosts that drop off the tailnet (laptops). Remote-writes
+#                     this host's node metrics to the collector, catching up on
+#                     reconnect instead of leaving a gap. On its own it runs
+#                     Prometheus in agent mode; alongside `monitoring` (hardin's
+#                     debug specialisation) agent mode yields to the local
+#                     server, which does the remote write instead.
+{config, ...}: let
+  top = config;
+
+  # Tailscale addresses (`tailscale status`). Prometheus targets by IP rather
+  # than MagicDNS so a scrape never depends on resolver state.
+  tailnet = {
+    arrakis-nix = "100.82.74.104";
+    hyperion-nix = "100.98.175.99";
+    tycho-nix = "100.89.114.69";
+  };
+
+  # The host running `monitoring` with remoteWriteReceiver on.
+  collector = "hyperion-nix";
+
+  # How far behind an agent may fall and still have its backlog land: the
+  # agent's WAL keeps this much, and the collector accepts samples this old.
+  backlog = "24h";
+
+  # Exporter ports, keyed by exporter (= scrape job) name. Set on the exporter
+  # and used for the collector's targets, which can't read other hosts' configs.
+  ports = {
+    node = 9100;
+    nvidia-gpu = 9835;
+  };
+
+  # One static_config per host so `instance` is the hostname rather than
+  # ip:port: that's what the dashboards' host picker shows.
+  scrapeTarget = port: host: {
+    targets = ["${tailnet.${host} or "127.0.0.1"}:${toString port}"];
+    labels.instance = host;
+  };
+
+  # A feature module running nixpkgs' `services.prometheus.exporters.<name>`,
+  # exposed only to the tailnet.
+  tailnetExporter = name: {
+    config,
+    lib,
+    ...
+  }: let
+    addr = tailnet.${config.networking.hostName} or null;
+    onTailnet = addr != null;
+  in {
+    services.prometheus.exporters.${name} = {
+      enable = true;
+      port = ports.${name};
+      # Not 0.0.0.0: networking.nix opens 1024-65535 on every interface, which
+      # would put the exporter on the LAN.
+      listenAddress =
+        if onTailnet
+        then addr
+        else "127.0.0.1";
+    };
+
+    # The tailnet address only exists once tailscaled has brought tailscale0
+    # up, so binding to it can fail at boot. Retry slowly enough that systemd's
+    # start limit (5 starts / 10s) never gives up on it.
+    systemd.services."prometheus-${name}-exporter" = lib.mkIf onTailnet {
+      after = ["tailscaled.service"];
+      wants = ["tailscaled.service"];
+      serviceConfig.RestartSec = "5s";
+    };
+
+    # A no-op where tailscale0 is already trusted (networking.nix); needed on
+    # tycho, whose firewall only opens 80/443 publicly.
+    networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf onTailnet [ports.${name}];
+  };
+in {
+  flake.modules.nixos.node-exporter = tailnetExporter "node";
+  flake.modules.nixos.nvidia-gpu-exporter = tailnetExporter "nvidia-gpu";
+
+  flake.modules.nixos.prometheus-agent = {
+    config,
+    lib,
+    ...
+  }: let
+    prom = config.services.prometheus;
+  in {
+    imports = [top.flake.modules.nixos.node-exporter];
+
+    config = lib.mkMerge [
+      {
+        # `monitoring` sets this false: a local server replaces the agent.
+        services.prometheus.enableAgentMode = lib.mkDefault true;
+
+        # In both modes. Only these jobs are shipped, so atoll's per-process
+        # exporter stays local. asahi-gpu only exists in the debug entry.
+        services.prometheus.remoteWrite = [
+          {
+            url = "http://${tailnet.${collector}}:${toString prom.port}/api/v1/write";
+            write_relabel_configs = [
+              {
+                source_labels = ["job"];
+                regex = "node|asahi-gpu";
+                action = "keep";
+              }
+              # Local jobs label instance as 127.0.0.1:port; on the collector
+              # every series from this host should read as the host.
+              {
+                target_label = "instance";
+                replacement = config.networking.hostName;
+              }
+            ];
+          }
+        ];
+      }
+
+      (lib.mkIf prom.enableAgentMode {
+        services.prometheus = {
+          enable = true;
+          # The agent serves only its own status page; nothing scrapes it.
+          listenAddress = "127.0.0.1";
+          globalConfig.scrape_interval = "15s";
+          scrapeConfigs = [
+            {
+              job_name = "node";
+              static_configs = [(scrapeTarget ports.node config.networking.hostName)];
+            }
+          ];
+          extraFlags = ["--storage.agent.retention.max-time=${backlog}"];
+        };
+      })
+    ];
+  };
+
   flake.modules.nixos.monitoring = {
     config,
     lib,
     pkgs,
     ...
   }: let
-    node = config.services.prometheus.exporters.node;
+    cfg = config.monitoring;
     grafanaDataDir = config.services.grafana.dataDir;
+    grafanaPort = config.services.grafana.settings.server.http_port;
 
     nodeExporterFull = pkgs.fetchurl {
       url = "https://raw.githubusercontent.com/rfmoz/grafana-dashboards/99a25cc154c21c4fcbae1aa24352bf1b6764d847/prometheus/node-exporter-full.json";
       hash = "sha256-3+opah4hCqZoGXYU03CLVnGKmb53lKHCwBLNUdp+y4k=";
     };
 
-    scrapeInterval = "1s";
+    # The dashboards shipped with the nixpkgs exporter's version (1.15.1).
+    nvidiaDashboard = file: hash:
+      pkgs.fetchurl {
+        url = "https://raw.githubusercontent.com/utkuozdemir/nvidia_gpu_exporter/87afc069c5ce6a37b13db58989ec0f30d9b87217/charts/nvidia-gpu-exporter/dashboards/${file}";
+        inherit hash;
+      };
+
+    # Every provisioned dashboard opens on Grafana's "Auto" refresh (interval
+    # from the time range and panel width, floored at min_refresh_interval)
+    # instead of whatever each upstream JSON hard-codes.
+    withAutoRefresh = name: src:
+      pkgs.runCommand name {nativeBuildInputs = [pkgs.jq];} ''
+        jq '.refresh = "auto"' ${src} > $out
+      '';
 
     appleSilicon = pkgs.writeText "apple-silicon.json" (builtins.toJSON (import ./_monitoring/apple-silicon-dashboard.nix));
+
+    prom = config.services.prometheus;
+    tailnetAddr = tailnet.${config.networking.hostName};
+
+    # Mirrors nixpkgs' (private) filterValidPrometheus: option submodules leave
+    # unset fields as null, which Prometheus would read as explicit values.
+    clean = x:
+      if lib.isAttrs x
+      then lib.mapAttrs (_: clean) (lib.filterAttrs (n: v: n != "_module" && v != null) x)
+      else if lib.isList x
+      then map clean x
+      else x;
+
+    # Grafana's own files, created once on first start and kept in its state
+    # dir. admin_password is only read when Grafana creates its database, so
+    # an existing install keeps whatever password it already has.
+    generatedSecrets = ["secret_key" "admin_password"];
   in {
-    services.prometheus.exporters.node = {
-      enable = true;
-      listenAddress = "127.0.0.1";
-    };
+    imports = [top.flake.modules.nixos.node-exporter];
 
-    services.prometheus = {
-      enable = true;
-      listenAddress = "127.0.0.1";
-      retentionTime = "30d";
-      extraFlags = ["--storage.tsdb.retention.size=4GB"];
-      globalConfig.scrape_interval = scrapeInterval;
-      scrapeConfigs = [
-        {
-          job_name = "node";
-          static_configs = [
-            {targets = ["127.0.0.1:${toString node.port}"];}
-          ];
-        }
-      ];
-    };
+    options.monitoring = {
+      scrapeInterval = lib.mkOption {
+        type = lib.types.str;
+        default = "1s";
+        description = "Prometheus scrape interval, and Grafana's minimum refresh.";
+      };
 
-    services.grafana = {
-      enable = true;
-      declarativePlugins = [pkgs.grafanaPlugins.prometheus];
-      settings = {
-        server = {
-          http_addr = "127.0.0.1";
-          http_port = 3001;
+      targets = lib.mkOption {
+        type = with lib.types; attrsOf (listOf str);
+        default = {node = [config.networking.hostName];};
+        example = {
+          node = ["arrakis-nix" "hyperion-nix"];
+          nvidia-gpu = ["arrakis-nix"];
         };
-        security.secret_key = "$__file{${grafanaDataDir}/secret_key}";
-        dashboards.min_refresh_interval = scrapeInterval;
-        analytics.reporting_enabled = false;
+        description = "Scrape job (an exporter in `ports`) to the hostnames running it; addresses come from the tailnet table.";
       };
 
-      provision = {
-        enable = true;
-        datasources.settings.datasources = [
-          {
-            name = "Prometheus";
-            type = "prometheus";
-            uid = "prometheus";
-            url = "http://127.0.0.1:${toString config.services.prometheus.port}";
-            isDefault = true;
-            # Lets $__rate_interval shrink to match the scrape interval.
-            jsonData.timeInterval = scrapeInterval;
-          }
-        ];
-        dashboards.settings.providers = [
-          {
-            name = "default";
-            options.path = pkgs.linkFarm "grafana-dashboards" {
-              "node-exporter-full.json" = nodeExporterFull;
-              "apple-silicon.json" = appleSilicon;
-            };
-          }
-        ];
+      appleSiliconDashboard = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Provision the Apple Silicon (macsmc) dashboard.";
+      };
+
+      remoteWriteReceiver = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Accept remote writes from prometheus-agent hosts over the tailnet.";
+      };
+
+      retentionSize = lib.mkOption {
+        type = lib.types.str;
+        default = "4GB";
+        description = "Cap on Prometheus' TSDB size; whichever of this and 30 days is hit first wins.";
+      };
+
+      grafana.domain = lib.mkOption {
+        type = with lib.types; nullOr str;
+        default = null;
+        example = "grafana.garrettgr.net";
+        description = "Public hostname to serve Grafana on through nginx; null keeps it local.";
       };
     };
 
-    systemd.services.grafana.serviceConfig.ExecStartPre = [
-      (pkgs.writeShellScript "grafana-secret-key" ''
-        key=${grafanaDataDir}/secret_key
-        if [ ! -s "$key" ]; then
-          umask 077
-          ${lib.getExe pkgs.openssl} rand -hex 32 > "$key"
-        fi
-      '')
+    config = lib.mkMerge [
+      {
+        services.prometheus = {
+          enable = true;
+          enableAgentMode = false;
+          listenAddress = "127.0.0.1";
+          retentionTime = "30d";
+          extraFlags = ["--storage.tsdb.retention.size=${cfg.retentionSize}"];
+          globalConfig.scrape_interval = cfg.scrapeInterval;
+          scrapeConfigs =
+            lib.mapAttrsToList (job: hosts: {
+              job_name = job;
+              static_configs = map (scrapeTarget ports.${job}) hosts;
+            })
+            cfg.targets;
+        };
+
+        services.grafana = {
+          enable = true;
+          declarativePlugins = [pkgs.grafanaPlugins.prometheus];
+          settings = {
+            server = {
+              http_addr = "127.0.0.1";
+              http_port = 3001;
+            };
+            security = {
+              secret_key = "$__file{${grafanaDataDir}/secret_key}";
+              admin_password = "$__file{${grafanaDataDir}/admin_password}";
+            };
+            users.allow_sign_up = false;
+            "auth.anonymous".enabled = false;
+            dashboards.min_refresh_interval = cfg.scrapeInterval;
+            analytics.reporting_enabled = false;
+          };
+
+          provision = {
+            enable = true;
+            datasources.settings.datasources = [
+              {
+                name = "Prometheus";
+                type = "prometheus";
+                uid = "prometheus";
+                url = "http://127.0.0.1:${toString config.services.prometheus.port}";
+                isDefault = true;
+                # Lets $__rate_interval shrink to match the scrape interval.
+                jsonData.timeInterval = cfg.scrapeInterval;
+              }
+            ];
+            dashboards.settings.providers = [
+              {
+                name = "default";
+                options.path = pkgs.linkFarm "grafana-dashboards" (lib.mapAttrs withAutoRefresh (
+                  {"node-exporter-full.json" = nodeExporterFull;}
+                  // lib.optionalAttrs cfg.appleSiliconDashboard {"apple-silicon.json" = appleSilicon;}
+                  // lib.optionalAttrs (cfg.targets ? nvidia-gpu) {
+                    "nvidia-gpu-metrics.json" = nvidiaDashboard "nvidia-gpu-metrics.json" "sha256-sJJlq8vLw560FFPWQneJTvhH4h6HZ0A+oKnyL5mKm1Q=";
+                    "nvidia-gpu-overview.json" = nvidiaDashboard "nvidia-gpu-overview.json" "sha256-dOiffWVVA/DoDiiUbUyv0FtUook42HIiOBHkiLXrgOE=";
+                  }
+                ));
+              }
+            ];
+          };
+        };
+
+        systemd.services.grafana.serviceConfig.ExecStartPre = [
+          (pkgs.writeShellScript "grafana-generated-secrets" ''
+            umask 077
+            for name in ${lib.escapeShellArgs generatedSecrets}; do
+              f=${grafanaDataDir}/$name
+              [ -s "$f" ] || ${lib.getExe pkgs.openssl} rand -hex 32 > "$f"
+            done
+          '')
+        ];
+      }
+
+      (lib.mkIf cfg.remoteWriteReceiver {
+        services.prometheus = {
+          # Loopback stays the main address (Grafana); the tailnet one is a
+          # second listener, not 0.0.0.0, because Prometheus has no auth and
+          # networking.nix opens high ports to the LAN.
+          extraFlags = [
+            "--web.enable-remote-write-receiver"
+            "--web.listen-address=${tailnetAddr}:${toString prom.port}"
+          ];
+
+          # An agent's backlog after time offline is older than the head
+          # block accepts (~1h behind the newest sample), so it needs an
+          # out-of-order window. nixpkgs can't express `storage`, so write the
+          # whole file: every section its generated promConfig has, from the
+          # same options, plus `storage`. Re-check against
+          # nixos/modules/services/monitoring/prometheus/default.nix when
+          # bumping nixpkgs. promtool (checkConfig) also validates rule_files.
+          configText = builtins.toJSON {
+            global = clean prom.globalConfig;
+            scrape_configs = clean prom.scrapeConfigs;
+            remote_write = clean prom.remoteWrite;
+            remote_read = clean prom.remoteRead;
+            rule_files =
+              map toString prom.ruleFiles
+              ++ lib.optional (prom.rules != [])
+              (toString (pkgs.writeText "prometheus.rules" (lib.concatStringsSep "\n" prom.rules)));
+            alerting.alertmanagers = clean prom.alertmanagers;
+            storage.tsdb.out_of_order_time_window = backlog;
+          };
+        };
+
+        # Same boot race as node-exporter: the tailnet address may not exist
+        # yet when Prometheus starts.
+        systemd.services.prometheus = {
+          after = ["tailscaled.service"];
+          wants = ["tailscaled.service"];
+          serviceConfig.RestartSec = "5s";
+        };
+      })
+
+      (lib.mkIf (cfg.grafana.domain != null) {
+        services.grafana.settings = {
+          server = {
+            domain = cfg.grafana.domain;
+            root_url = "https://${cfg.grafana.domain}/";
+          };
+          # Only ever reached over https once public (TLS ends at tycho).
+          security.cookie_secure = true;
+        };
+
+        # Same shape as hyperion's other public vhosts: tycho's Caddy terminates
+        # TLS and proxies plain HTTP over the tailnet to this nginx.
+        services.nginx = {
+          enable = true;
+          virtualHosts.${cfg.grafana.domain}.locations."/" = {
+            proxyPass = "http://127.0.0.1:${toString grafanaPort}";
+            proxyWebsockets = true; # Grafana Live
+            recommendedProxySettings = true;
+          };
+        };
+      })
     ];
   };
 }
