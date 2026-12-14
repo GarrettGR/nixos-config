@@ -1,4 +1,15 @@
 {
+  lib,
+  pkgs,
+  ...
+}: let
+  hlMonitor = rule:
+    toString (pkgs.writeShellScript "kanshi-hl-monitor-${rule.output}" ''
+      exec hyprctl eval ${lib.escapeShellArg "hl.monitor(${lib.generators.toLua {multiline = false;} rule})"}
+    '');
+  hlReset = "hyprctl reload";
+  wallpaperFill = "awww-fill";
+in {
   services.kanshi = {
     enable = true;
     # systemdTarget = "graphical.target"; # "hyprland-session.target";
@@ -12,21 +23,7 @@
             status = "enable";
           }
         ];
-      }
-      {
-        profile.name = "acm_office"; # TODO: update this to support the use of the external HDMI port
-        profile.outputs = [
-          {
-            criteria = "DVI-I-2";
-          }
-          {
-            criteria = "DVI-I-1";
-          }
-          {
-            criteria = "eDP-1";
-            status = "disable";
-          }
-        ];
+        profile.exec = [hlReset wallpaperFill];
       }
       {
         profile.name = "desk";
@@ -40,10 +37,21 @@
             status = "enable";
           }
         ];
-        profile.exec = [
-          "hyprctl keyword monitor 'eDP-1,preferred,auto,auto'"
-          "hyprctl keyword monitor 'HDMI-A-1,preferred,auto,auto'"
+        profile.exec = [hlReset wallpaperFill];
+      }
+      {
+        profile.name = "docked";
+        profile.outputs = [
+          {
+            criteria = "eDP-1";
+            status = "disable";
+          }
+          {
+            criteria = "HDMI-A-1";
+            status = "enable";
+          }
         ];
+        profile.exec = [hlReset wallpaperFill];
       }
       {
         profile.name = "presenting";
@@ -58,8 +66,20 @@
           }
         ];
         profile.exec = [
-          "hyprctl keyword monitor 'HDMI-A-1,preferred,auto,auto'"
-          "hyprctl keyword monitor 'eDP-1,preferred,auto,1,mirror,HDMI-A-1'"
+          (hlMonitor {
+            output = "HDMI-A-1";
+            mode = "preferred";
+            position = "auto";
+            scale = "auto";
+          })
+          (hlMonitor {
+            output = "eDP-1";
+            mode = "preferred";
+            position = "auto";
+            scale = 1;
+            mirror = "HDMI-A-1";
+          })
+          wallpaperFill
         ];
       }
     ];
