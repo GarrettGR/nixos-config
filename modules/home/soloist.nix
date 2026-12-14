@@ -7,10 +7,12 @@
 # Trade-off: it only runs while you're logged in.
 #
 # canora (the canora flake input, a fork that plays through Soloist) browses
-# and searches the library and drives Soloist over its WebSocket API. It is
-# also the MPRIS player: the bar's media chip, playerctl and media keys see
-# canora, which mirrors what Soloist plays. That means MPRIS exists only while
-# canora's window is open; the old standalone bridge was dropped for it.
+# and searches the library and drives Soloist over its WebSocket API. Its
+# windowless `canora daemon` runs beside Soloist and is the MPRIS player: the
+# bar's media chip, playerctl and media keys see it whether or not the window
+# is open, and the chip's Raise opens the window. A window leaves MPRIS to the
+# daemon, so there is only ever one player. Like the old soloist-mpris bridge
+# it replaced, the player is published only while something is loaded.
 {inputs, ...}: {
   flake.modules.homeManager.soloist = {
     config,
@@ -66,6 +68,23 @@
         RestartSec = 5;
       };
       Install.WantedBy = ["default.target"];
+    };
+
+    # Starts and stops with soloist; reconnects by itself if soloist restarts.
+    # A window opened by Raise runs as its own transient unit (systemd-run),
+    # so restarting this does not close it.
+    systemd.user.services.canora = {
+      Unit = {
+        Description = "canora: media controls (MPRIS) for Spotify Soloist";
+        After = ["soloist.service"];
+        PartOf = ["soloist.service"];
+      };
+      Service = {
+        ExecStart = "${lib.getExe canora} daemon";
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+      Install.WantedBy = ["soloist.service"];
     };
   };
 }

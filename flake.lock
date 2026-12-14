@@ -169,11 +169,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1797285891,
-        "narHash": "sha256-dn4LtCmDDQhnMlvsxbUmx9M1FuZlII98dmyr1BMQDBI=",
+        "lastModified": 1797286332,
+        "narHash": "sha256-9jGIUIX/FYByb2fzAU6e9uJQKlloBIEuxk53eTdWG3Q=",
         "owner": "GarrettGR",
         "repo": "canora",
-        "rev": "f50176b598472c22bcda062a8b17f92f1c6b1ed9",
+        "rev": "cb9e2fc5777a0ecb803f978dd8ae7047c76c4da6",
         "type": "github"
       },
       "original": {
