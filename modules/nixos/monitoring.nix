@@ -218,6 +218,15 @@ in {
   in {
     imports = [top.flake.modules.nixos.node-exporter];
 
+    # Where this host's data ends up, for things that read it back (Atoll,
+    # in the default entry, where the agent has no query API of its own).
+    options.monitoring.collectorUrl = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = "http://${tailnet.${collector}}:${toString prom.port}";
+      description = "Prometheus HTTP API of the collector this host remote-writes to.";
+    };
+
     config = lib.mkMerge [
       {
         # `monitoring` sets this false: a local server replaces the agent.
@@ -227,7 +236,7 @@ in {
         # exporter stays local. asahi-gpu only exists in the debug entry.
         services.prometheus.remoteWrite = [
           {
-            url = "http://${tailnet.${collector}}:${toString prom.port}/api/v1/write";
+            url = "${config.monitoring.collectorUrl}/api/v1/write";
             write_relabel_configs = [
               {
                 source_labels = ["job"];
