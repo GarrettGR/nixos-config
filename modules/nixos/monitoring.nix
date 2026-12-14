@@ -85,8 +85,15 @@
   };
 
   # A feature module running nixpkgs' `services.prometheus.exporters.<name>`,
-  # exposed only to the tailnet.
+  # exposed only to the tailnet. Keyed, like every exporter feature: hardin's
+  # debug specialisation imports node-exporter twice (via prometheus-agent and
+  # monitoring), and unkeyed list options (enabledCollectors, extraFlags) would
+  # be concatenated twice, so node_exporter refuses the repeated flags.
   tailnetExporter = name: {
+    key = "nixos-config/monitoring/tailnet-exporter-${name}";
+    imports = [(tailnetExporterConfig name)];
+  };
+  tailnetExporterConfig = name: {
     config,
     lib,
     ...
@@ -124,18 +131,21 @@
   # /sys/class/powercap/intel-rapl:*/energy_uj, which the kernel makes
   # root-only: fine-grained energy readings are a side channel (PLATYPUS,
   # CVE-2020-8694). Open them to a group only the exporter joins, not to every
-  # user. udev applies this at boot (coldplug); after a switch without reboot,
+  # user. Every zone, MMIO ones (intel-rapl-mmio:*, e.g. hyperion) included:
+  # one unreadable zone fails the whole collector. udev applies this at boot
+  # (coldplug); after a switch without reboot,
   # `sudo udevadm trigger --subsystem-match=powercap`. A no-op where there's no
   # RAPL (hardin, tycho's VM).
   raplAccess = {pkgs, ...}: {
     users.groups.rapl = {};
     services.udev.extraRules = ''
-      ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="${pkgs.coreutils}/bin/chgrp rapl /sys%p/energy_uj", RUN+="${pkgs.coreutils}/bin/chmod 0440 /sys%p/energy_uj"
+      ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*:*", RUN+="${pkgs.coreutils}/bin/chgrp rapl /sys%p/energy_uj", RUN+="${pkgs.coreutils}/bin/chmod 0440 /sys%p/energy_uj"
     '';
     systemd.services.prometheus-node-exporter.serviceConfig.SupplementaryGroups = ["rapl"];
   };
 in {
   flake.modules.nixos.node-exporter = {
+    key = "nixos-config/monitoring/node-exporter";
     imports = [(tailnetExporter "node") raplAccess];
 
     services.prometheus.exporters.node = {
@@ -160,32 +170,37 @@ in {
   # minute would keep the HDDs from ever spinning down. NVMe temperatures stay
   # live through node_exporter's hwmon.
   flake.modules.nixos.smartctl-exporter = {
-    config,
-    lib,
-    ...
-  }: let
-    disks = config.custom.diskHealth or {};
-    devices = (disks.nvmeDevices or []) ++ (disks.hddDevices or []);
-  in {
-    imports = [(tailnetExporter "smartctl")];
+    key = "nixos-config/monitoring/smartctl-exporter";
+    imports = [
+      ({
+        config,
+        lib,
+        ...
+      }: let
+        disks = config.custom.diskHealth or {};
+        devices = (disks.nvmeDevices or []) ++ (disks.hddDevices or []);
+      in {
+        imports = [(tailnetExporter "smartctl")];
 
-    assertions = [
-      {
-        # An empty list makes smartctl_exporter scan and poll every disk,
-        # including transient ones.
-        assertion = devices != [];
-        message = "smartctl-exporter: no drives; import disk-health and list custom.diskHealth.{nvme,hdd}Devices.";
-      }
+        assertions = [
+          {
+            # An empty list makes smartctl_exporter scan and poll every disk,
+            # including transient ones.
+            assertion = devices != [];
+            message = "smartctl-exporter: no drives; import disk-health and list custom.diskHealth.{nvme,hdd}Devices.";
+          }
+        ];
+
+        services.prometheus.exporters.smartctl = {
+          inherit devices;
+          maxInterval = "30m";
+        };
+
+        # HDD temperatures in hwmon for `sensors`; excluded from node_exporter
+        # (see node-exporter) so they're never read on a schedule.
+        boot.kernelModules = ["drivetemp"];
+      })
     ];
-
-    services.prometheus.exporters.smartctl = {
-      inherit devices;
-      maxInterval = "30m";
-    };
-
-    # HDD temperatures in hwmon for `sensors`; excluded from node_exporter
-    # (see node-exporter) so they're never read on a schedule.
-    boot.kernelModules = ["drivetemp"];
   };
   flake.modules.nixos.nvidia-gpu-exporter = tailnetExporter "nvidia-gpu";
 

@@ -55,23 +55,22 @@
   #             the two is missing (e.g. RAPL not readable).
   # CPU and GPU power are tooltip-only extras where they exist.
   smcTotal = ''max by (instance) (node_hwmon_power_watt{${node}, chip=~".*macsmc_hwmon"} * on(instance, chip, sensor) group_left(label) node_hwmon_sensor_label{${node}, label="Total System Power"})'';
-  psys = w: ''sum by (instance) (rate(node_rapl_psys_joules_total{${node}}[${w}]))'';
-  cpuPower = w: ''sum by (instance) (rate(node_rapl_package_joules_total{${node}}[${w}]))'';
+  # One value per (host, zone index) before summing packages: a zone can be
+  # exposed twice, through MSR (intel-rapl:N) and MMIO (intel-rapl-mmio:N),
+  # with the same index (hyperion), which a plain sum would double.
+  rapl = zone: w: ''sum by (instance) (max by (instance, index) (rate(node_rapl_${zone}_joules_total{${node}}[${w}])))'';
+  psys = rapl "psys";
+  cpuPower = rapl "package";
   nvidiaPower = "sum by (instance) (nvidia_smi_power_draw_watts)";
   gpuPower = w: "${nvidiaPower} or (sum by (instance) (rate(asahi_gpu_energy_joules_total[${w}])) / sum by (instance) (rate(asahi_gpu_sampled_seconds_total[${w}])))";
-  # labelled: add the `basis` label (charts). The table drops it, since an
-  # extra label would split a host across rows when merging.
-  totalPower = labelled: w: let
-    b =
-      if labelled
-      then basis
-      else (_: expr: expr);
-  in ''
-    ${b "" smcTotal}
-    or (${b " (platform)" (psys w)} unless on(instance) ${smcTotal})
-    or ((${b " (CPU+GPU)" "${cpuPower w} + ${nvidiaPower}"}
-      or ${b " (CPU only)" "${cpuPower w} unless on(instance) ${nvidiaPower}"}
-      or ${b " (GPU only)" "${nvidiaPower} unless on(instance) ${cpuPower w}"})
+  # One series per host whatever it measures: a measurement label in the
+  # series would make a host's line split in two the moment its basis changes
+  # (e.g. RAPL becoming readable), so the Power draw description says which
+  # is which instead.
+  totalPower = w: ''
+    ${smcTotal}
+    or (${psys w} unless on(instance) ${smcTotal})
+    or (((${cpuPower w} + ${nvidiaPower}) or ${cpuPower w} or ${nvidiaPower})
       unless on(instance) (${smcTotal} or ${psys w}))'';
 
   # --- table -------------------------------------------------------------
@@ -118,7 +117,7 @@
     {
       name = "Uptime";
       expr = ''max by (instance) (node_time_seconds{${node}} - node_boot_time_seconds{${node}})'';
-field = {
+      field = {
         unit = "dtdurations";
         width = 110;
       };
@@ -161,7 +160,7 @@ field = {
     }
     {
       name = "Power";
-      expr = totalPower false "5m";
+      expr = totalPower "5m";
       field = {
         width = 80;
         unit = "watt";
@@ -254,6 +253,76 @@ field = {
     ];
   };
 
+  # Legend for the Network chart: Grafana's legend can't put upload and
+  # download side by side, so a table does, one row per host, the host name
+  # on its line color as the key.
+  networkNow = lib.mergedTable {
+    title = "Network now";
+    gridPos = {
+      x = 7;
+      y = 14;
+      w = 5;
+      h = 8;
+    };
+    keys = [
+      {
+        label = "instance";
+        name = "Host";
+        width = 105;
+      }
+    ];
+    sortBy = [
+      {
+        displayName = "Host";
+        desc = false;
+      }
+    ];
+    extraOverrides = [
+      {
+        matcher = {
+          id = "byName";
+          options = "Host";
+        };
+        properties = [
+          {
+            id = "mappings";
+            value = [
+              {
+                type = "value";
+                options = builtins.mapAttrs (_: color: {inherit color;}) hostColors;
+              }
+            ];
+          }
+          {
+            id = "custom.cellOptions";
+            value = {
+              type = "color-background";
+              mode = "basic";
+            };
+          }
+        ];
+      }
+    ];
+    columns = [
+      {
+        name = "↑ Upload";
+        expr = rate "node_network_transmit_bytes_total" nic "5m";
+        field = {
+          unit = "Bps";
+          width = 100;
+        };
+      }
+      {
+        name = "↓ Download";
+        expr = rate "node_network_receive_bytes_total" nic "5m";
+        field = {
+          unit = "Bps";
+          width = 100;
+        };
+      }
+    ];
+  };
+
   # --- time series ---------------------------------------------------------
 
   # By name prefix, so "arrakis-nix ↑ sent" or "hardin-nix (powered)" keep the
@@ -276,11 +345,13 @@ field = {
     })
     (builtins.attrNames hostColors);
 
-  # A series: {expr; legend ? "{{instance}}"; hidden ? false; negate ? false;
-  # unit ? null; decimals ? null}. hidden = tooltip only: not drawn, not in the
-  # legend, no axis (absolute values beside a percentage, CPU/GPU beside a
-  # total). negate = drawn below zero (Grafana's negative-Y; values stay
-  # positive in legend and tooltip).
+  # A series: {expr; legend ? "{{instance}}"; tooltipOnly ? false; negate ?
+  # false; unit ? null; decimals ? null}. tooltipOnly: extra values shown when
+  # hovering (absolute values beside a percentage, CPU/GPU beside a total).
+  # Grafana's tooltip leaves out series hidden from the chart, so these stay
+  # in it but are drawn with zero width and a transparent color, kept out of
+  # the legend, and get no visible axis. negate = drawn below zero (Grafana's
+  # negative-Y; values stay positive in legend and tooltip).
   timeseries = {
     title,
     unit,
@@ -290,20 +361,33 @@ field = {
     description ? null,
     defaults ? {},
     custom ? {},
+    w ? 12,
+    showLegend ? true,
   }: let
     indexed = builtins.genList (i: (builtins.elemAt series i) // {refId = builtins.elemAt refIds i;}) (builtins.length series);
-    anyHidden = builtins.any (s: s.hidden or false) series;
+    anyHidden = builtins.any (s: s.tooltipOnly or false) series;
     seriesOverride = s: let
       props =
         (
-          if s.hidden or false
+          if s.tooltipOnly or false
           then [
             {
               id = "custom.hideFrom";
               value = {
-                viz = true;
+                viz = false;
                 legend = true;
                 tooltip = false;
+              };
+            }
+            {
+              id = "custom.lineWidth";
+              value = 0;
+            }
+            {
+              id = "color";
+              value = {
+                mode = "fixed";
+                fixedColor = "transparent";
               };
             }
             {
@@ -360,8 +444,7 @@ field = {
       type = "timeseries";
       inherit title datasource;
       gridPos = {
-        inherit x y;
-        w = 12;
+        inherit x y w;
         h = 8;
       };
       targets =
@@ -373,6 +456,7 @@ field = {
         indexed;
       options = {
         legend = {
+          inherit showLegend;
           displayMode = "table";
           placement = "right";
           calcs = ["lastNotNull" "max"];
@@ -415,8 +499,8 @@ field = {
     min = 0;
     max = 1;
   };
-  rate = metric: sel: "sum by (instance) (rate(${metric}{${sel}}[$__rate_interval]))";
-  w = "$__rate_interval";
+  rate = metric: sel: window: "sum by (instance) (rate(${metric}{${sel}}[${window}]))";
+  ri = "$__rate_interval";
 in {
   uid = "fleet-overview";
   title = "Machines";
@@ -438,18 +522,18 @@ in {
       y = 6;
       defaults = ratio;
       series = [
-        {expr = cpu w;}
+        {expr = cpu ri;}
         {
-          expr = ''count by (instance) (node_cpu_seconds_total{${node}, mode="idle"}) - sum by (instance) (rate(node_cpu_seconds_total{${node}, mode="idle"}[${w}]))'';
+          expr = ''count by (instance) (node_cpu_seconds_total{${node}, mode="idle"}) - sum by (instance) (rate(node_cpu_seconds_total{${node}, mode="idle"}[${ri}]))'';
           legend = "{{instance}} cores busy";
-          hidden = true;
+          tooltipOnly = true;
           unit = "none";
           decimals = 1;
         }
         {
           expr = ''count by (instance) (node_cpu_seconds_total{${node}, mode="idle"})'';
           legend = "{{instance}} cores";
-          hidden = true;
+          tooltipOnly = true;
           unit = "none";
           decimals = 0;
         }
@@ -466,13 +550,13 @@ in {
         {
           expr = ''max by (instance) (node_memory_MemTotal_bytes{${node}} - node_memory_MemAvailable_bytes{${node}})'';
           legend = "{{instance}} used";
-          hidden = true;
+          tooltipOnly = true;
           unit = "bytes";
         }
         {
           expr = ''max by (instance) (node_memory_MemTotal_bytes{${node}})'';
           legend = "{{instance}} total";
-          hidden = true;
+          tooltipOnly = true;
           unit = "bytes";
         }
       ];
@@ -483,12 +567,30 @@ in {
       unit = "Bps";
       x = 0;
       y = 14;
+      w = 7;
+      showLegend = false; # "Network now" beside it is the legend
       description = "Physical interfaces (tailscale0 and container bridges excluded). Upload above zero, download below. Log scale, so a burst doesn't flatten the rest.";
+      # Zero line between upload and download: one threshold at 0, drawn as a
+      # line; neutral grey, since it marks the axis, not a state.
+      defaults.thresholds = {
+        mode = "absolute";
+        steps = [
+          {
+            color = "transparent";
+            value = null;
+          }
+          {
+            color = "#8e8e8e";
+            value = 0;
+          }
+        ];
+      };
       # Symmetric log: a download burst would otherwise flatten the upload
       # half (and everything else) to a line at zero. Linear within ±1 kB/s.
       custom = {
         axisLabel = "↓ received · ↑ sent";
         axisGridShow = false; # symlog draws a gridline per minor step: hatching
+        thresholdsStyle.mode = "line";
         scaleDistribution = {
           type = "symlog";
           log = 10;
@@ -497,37 +599,37 @@ in {
       };
       series = [
         {
-          expr = rate "node_network_transmit_bytes_total" nic;
+          expr = rate "node_network_transmit_bytes_total" nic ri;
           legend = "{{instance}} ↑ sent";
         }
         {
-          expr = rate "node_network_receive_bytes_total" nic;
+          expr = rate "node_network_receive_bytes_total" nic ri;
           legend = "{{instance}} ↓ received";
           negate = true;
         }
       ];
     })
+    networkNow
     (timeseries {
       title = "Power draw";
       unit = "watt";
       x = 12;
       y = 14;
       defaults.min = 0;
-      description = "Best whole-machine figure per host. hardin: Apple SMC Total System Power (measured). (platform): Intel RAPL psys. (CPU+GPU) / (CPU only) / (GPU only): just those parts, a lower bound. tycho is a VM with no power sensors. Hover for CPU (RAPL package) and GPU power where available.";
+      description = "The best whole-machine figure each host has. hardin: Apple SMC Total System Power, measured at the board. hyperion: Intel RAPL psys, platform power as the SoC reports it. arrakis: CPU package + GPU only, a lower bound (no board, RAM, drives, fans or PSU losses). tycho is a VM with no power sensors. Hover for CPU and GPU power where available.";
       series = [
         {
-          expr = totalPower true w;
-          legend = "{{instance}}{{basis}}";
+          expr = totalPower ri;
         }
         {
-          expr = cpuPower w;
+          expr = cpuPower ri;
           legend = "{{instance}} CPU";
-          hidden = true;
+          tooltipOnly = true;
         }
         {
-          expr = gpuPower w;
+          expr = gpuPower ri;
           legend = "{{instance}} GPU";
-          hidden = true;
+          tooltipOnly = true;
         }
       ];
     })
@@ -540,7 +642,7 @@ in {
       defaults = ratio;
       series = [
         {
-          expr = "${basis "" nvidiaUtil} or ${basis " (powered)" (asahiPowered w)}";
+          expr = "${basis "" nvidiaUtil} or ${basis " (powered)" (asahiPowered ri)}";
           legend = "{{instance}}{{basis}}";
         }
       ];
