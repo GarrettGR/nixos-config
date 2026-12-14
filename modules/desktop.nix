@@ -56,6 +56,7 @@
     imports = [
       ./home/_hypr
       config.flake.modules.homeManager.awww
+      config.flake.modules.homeManager.brightness
     ];
 
     services.network-manager-applet.enable = true;

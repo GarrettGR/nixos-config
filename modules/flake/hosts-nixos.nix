@@ -101,6 +101,7 @@ in {
         m.nixos.packages
         m.nixos.resolve
         m.nixos.atoll
+        m.nixos.ddc
       ];
       homeModules = [
         m.homeManager.linux
