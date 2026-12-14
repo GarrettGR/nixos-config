@@ -20,6 +20,12 @@
       scale = 1;
     }
     {
+      output = "desc:Dell Inc. DELL S2425HSM 8J8H784";
+      mode = "1920x1080@143.85";
+      position = "4072x503";
+      scale = 1;
+    }
+    {
       output = "eDP-1";
       mode = "3024x1964@120";
       position = "2560x601";
