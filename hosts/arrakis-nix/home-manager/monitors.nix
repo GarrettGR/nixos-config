@@ -2,9 +2,10 @@
   wayland.windowManager.hyprland.settings.monitor = lib.mkBefore [
     {
       output = "desc:Samsung Electric Company SAMSUNG";
-      mode = "3840x2160@60";
+      # once new cable arrives: mode = "3840x2160@60"; scale = 1.6;
+      mode = "2560x1440@59.95";
       position = "1920x0";
-      scale = 1.6;
+      scale = 1;
       cm = "auto";
     }
     {
