@@ -42,6 +42,21 @@
 
     currentLink = "${config.xdg.cacheHome}/awww-current";
 
+    imgArgs = lib.escapeShellArgs [
+      "--transition-type"
+      transition.type
+      "--transition-fps"
+      (toString transition.fps)
+      "--transition-duration"
+      (toString transition.durationSec)
+      "--transition-bezier"
+      transition.bezier
+      "--resize"
+      resize
+      "--filter"
+      filter
+    ];
+
     setWallpaper = pkgs.writeShellScript "awww-set-wallpaper" ''
       for _ in $(seq 1 40); do
         ${awww}/bin/awww query >/dev/null 2>&1 && break
@@ -50,19 +65,30 @@
       pick=$(${pkgs.coreutils}/bin/shuf -n 1 -e ${lib.escapeShellArgs (map toString wallpapers)})
       ${pkgs.coreutils}/bin/mkdir -p "${config.xdg.cacheHome}"
       ${pkgs.coreutils}/bin/ln -sfn "$pick" "${currentLink}"
-      exec ${awww}/bin/awww img "$pick" \
-        --transition-type ${transition.type} \
-        --transition-fps ${toString transition.fps} \
-        --transition-duration ${toString transition.durationSec} \
-        --transition-bezier ${transition.bezier} \
-        --resize ${resize} \
-        --filter ${filter} \
+      exec ${awww}/bin/awww img "$pick" ${imgArgs}
     '';
+
+    fillOutputs = pkgs.writeShellApplication {
+      name = "awww-fill";
+      runtimeInputs = [awww pkgs.coreutils pkgs.gnused pkgs.gnugrep];
+      text = ''
+        img=$(readlink -e "${currentLink}") || exit 0
+        for _ in $(seq 1 30); do
+          blank=$(awww query 2>/dev/null | sed -n 's/^[^:]*: \([^:]*\): .*currently displaying: color: .*/\1/p' | paste -sd, -)
+          if [ -n "$blank" ]; then
+            exec awww img --outputs "$blank" "$img" ${imgArgs}
+          fi
+          sleep 0.1
+        done
+      '';
+    };
   in {
     services.awww = {
       enable = true;
       extraArgs = ["--no-cache"];
     };
+
+    home.packages = [fillOutputs];
 
     systemd.user.services.awww-wallpaper = {
       Unit = {
