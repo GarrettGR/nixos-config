@@ -4,6 +4,10 @@
   lib,
   ...
 }: {
+  boot.extraModprobeConfig = ''
+    options nvidia NVreg_RestrictProfilingToAdminUsers=0
+  '';
+
   environment.systemPackages = with pkgs;
     [
       btop-cuda # nvitop
