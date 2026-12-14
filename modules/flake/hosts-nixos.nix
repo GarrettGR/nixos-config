@@ -72,6 +72,7 @@ in {
         m.nixos.prometheus-agent
         # m.nixos.filesystems
         inputs.determinate.nixosModules.default
+        m.nixos.smartctl-exporter
       ];
       homeModules = [
         m.homeManager.linux
@@ -131,6 +132,7 @@ in {
         m.nixos.monitoring
         m.nixos.nvidia-gpu-exporter
         # m.nixos.filesystems
+        m.nixos.smartctl-exporter
       ];
       homeModules = [
         m.homeManager.linux

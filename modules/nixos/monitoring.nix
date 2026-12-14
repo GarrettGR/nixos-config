@@ -178,7 +178,8 @@ in {
         ...
       }: let
         disks = config.custom.diskHealth or {};
-        devices = (disks.nvmeDevices or []) ++ (disks.hddDevices or []);
+        hdds = disks.hddDevices or [];
+        cfg = config.services.prometheus.exporters.smartctl;
       in {
         imports = [(tailnetExporter "smartctl")];
 
@@ -186,19 +187,23 @@ in {
           {
             # An empty list makes smartctl_exporter scan and poll every disk,
             # including transient ones.
-            assertion = devices != [];
-            message = "smartctl-exporter: no drives; import disk-health and list custom.diskHealth.{nvme,hdd}Devices.";
+            assertion = cfg.devices != [];
+            message = "smartctl-exporter: no drives; list custom.diskHealth.{nvme,hdd}Devices (disk-health) or set services.prometheus.exporters.smartctl.devices.";
           }
         ];
 
         services.prometheus.exporters.smartctl = {
-          inherit devices;
+          # The disk-health drive lists where a host has them; hosts without
+          # disk-health set devices themselves.
+          devices = lib.mkDefault ((disks.nvmeDevices or []) ++ hdds);
           maxInterval = "30m";
         };
 
         # HDD temperatures in hwmon for `sensors`; excluded from node_exporter
-        # (see node-exporter) so they're never read on a schedule.
-        boot.kernelModules = ["drivetemp"];
+        # (see node-exporter) so they're never read on a schedule. Only with
+        # SATA hard drives: it does nothing for NVMe, and a kernel without it
+        # (e.g. Asahi's) would leave systemd-modules-load failed.
+        boot.kernelModules = lib.mkIf (hdds != []) ["drivetemp"];
       })
     ];
   };
@@ -226,7 +231,7 @@ in {
             write_relabel_configs = [
               {
                 source_labels = ["job"];
-                regex = "node|asahi-gpu";
+                regex = "node|asahi-gpu|smartctl";
                 action = "keep";
               }
               # Local jobs label instance as 127.0.0.1:port; on the collector
@@ -239,6 +244,17 @@ in {
           }
         ];
       }
+
+      # In both modes: the debug entry's local server (monitoring) only
+      # scrapes node by default.
+      (lib.mkIf prom.exporters.smartctl.enable {
+        services.prometheus.scrapeConfigs = [
+          {
+            job_name = "smartctl";
+            static_configs = [(scrapeTarget ports.smartctl config.networking.hostName)];
+          }
+        ];
+      })
 
       (lib.mkIf prom.enableAgentMode {
         services.prometheus = {

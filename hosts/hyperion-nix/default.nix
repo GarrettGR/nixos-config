@@ -41,13 +41,17 @@
     targets = {
       node = ["arrakis-nix" "hyperion-nix" "tycho-nix"];
       nvidia-gpu = ["arrakis-nix" "hyperion-nix"];
-      smartctl = ["arrakis-nix"];
+      smartctl = ["arrakis-nix" "hyperion-nix"];
     };
     remoteWriteReceiver = true; # hardin-nix pushes via prometheus-agent
     retentionSize = "50GB"; # ~280GB free on /; 30d retention likely binds first
     appleSiliconDashboard = true; # host picker + filter to only show hardin / future asahi machines
     grafana.domain = "grafana.garrettgr.net";
   };
+
+  services.prometheus.exporters.smartctl.devices = [
+    "/dev/disk/by-id/nvme-SKHynix_HFS001TDE9X081N_KNB5N649810605Q5Y"
+  ];
 
   services.containers = {
     enableDocker = true;

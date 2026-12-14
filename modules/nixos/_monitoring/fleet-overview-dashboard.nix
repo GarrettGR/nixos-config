@@ -115,17 +115,49 @@
       };
     }
     {
+      name = "Power";
+      expr = totalPower "5m";
+      field = {
+        width = 80;
+        unit = "watt";
+        decimals = 0;
+        noValue = "–";
+      };
+    }
+    {
       name = "Uptime";
       expr = ''max by (instance) (node_time_seconds{${node}} - node_boot_time_seconds{${node}})'';
       field = {
         unit = "dtdurations";
-        width = 110;
+        width = 95;
+      };
+    }
+    {
+      # systemd collector: units currently in the failed state.
+      name = "Failed units";
+      expr = ''count by (instance) (node_systemd_unit_state{${node}, state="failed"} == 1) or (0 * max by (instance) (up{${node}}))'';
+      field = {
+        width = 90;
+        decimals = 0;
+        thresholds = thresholds 1 1;
+        custom.cellOptions.type = "color-text";
       };
     }
     {
       name = "CPU";
       expr = cpu "5m";
       field = gauge;
+    }
+    {
+      name = "Load";
+      expr = ''max by (instance) (node_load1{${node}}) / count by (instance) (node_cpu_seconds_total{${node}, mode="idle"})'';
+      field = {
+        description = "1-minute load average per CPU core: 1.00 means every core busy.";
+        width = 85;
+        decimals = 2;
+        thresholds = thresholds 1 2;
+        custom.cellOptions.type = "color-text";
+      };
     }
     {
       name = "Memory";
@@ -136,37 +168,6 @@
       name = "Disk (/)";
       expr = ''max by (instance) (1 - node_filesystem_avail_bytes{${node}, mountpoint="/"} / node_filesystem_size_bytes{${node}, mountpoint="/"})'';
       field = gauge;
-    }
-    {
-      name = "Load / core";
-      expr = ''max by (instance) (node_load1{${node}}) / count by (instance) (node_cpu_seconds_total{${node}, mode="idle"})'';
-      field = {
-        width = 100;
-        decimals = 2;
-        thresholds = thresholds 1 2;
-        custom.cellOptions.type = "color-text";
-      };
-    }
-    {
-      # systemd collector: units currently in the failed state.
-      name = "Failed units";
-      expr = ''count by (instance) (node_systemd_unit_state{${node}, state="failed"} == 1) or (0 * max by (instance) (up{${node}}))'';
-      field = {
-        width = 100;
-        decimals = 0;
-        thresholds = thresholds 1 1;
-        custom.cellOptions.type = "color-text";
-      };
-    }
-    {
-      name = "Power";
-      expr = totalPower "5m";
-      field = {
-        width = 80;
-        unit = "watt";
-        decimals = 0;
-        noValue = "–";
-      };
     }
     {
       name = "GPU";
@@ -193,6 +194,9 @@
   ];
 
   gauge = {
+    # Grafana's default 150px minimum per column scrolls the Machines table
+    # sideways below ~1700px wide.
+    "custom.minWidth" = 80;
     unit = "percentunit";
     min = 0;
     max = 1;
@@ -215,13 +219,14 @@
       x = 0;
       y = 0;
       w = 24;
-      h = 6;
+      h = 7;
     };
     inherit columns;
     keys = [
       {
         label = "instance";
         name = "Host";
+        width = 110;
       }
     ];
     sortBy = [
@@ -249,76 +254,6 @@
             ];
           }
         ];
-      }
-    ];
-  };
-
-  # Legend for the Network chart: Grafana's legend can't put upload and
-  # download side by side, so a table does, one row per host, the host name
-  # on its line color as the key.
-  networkNow = lib.mergedTable {
-    title = "Network now";
-    gridPos = {
-      x = 7;
-      y = 14;
-      w = 5;
-      h = 8;
-    };
-    keys = [
-      {
-        label = "instance";
-        name = "Host";
-        width = 105;
-      }
-    ];
-    sortBy = [
-      {
-        displayName = "Host";
-        desc = false;
-      }
-    ];
-    extraOverrides = [
-      {
-        matcher = {
-          id = "byName";
-          options = "Host";
-        };
-        properties = [
-          {
-            id = "mappings";
-            value = [
-              {
-                type = "value";
-                options = builtins.mapAttrs (_: color: {inherit color;}) hostColors;
-              }
-            ];
-          }
-          {
-            id = "custom.cellOptions";
-            value = {
-              type = "color-background";
-              mode = "basic";
-            };
-          }
-        ];
-      }
-    ];
-    columns = [
-      {
-        name = "↑ Upload";
-        expr = rate "node_network_transmit_bytes_total" nic "5m";
-        field = {
-          unit = "Bps";
-          width = 100;
-        };
-      }
-      {
-        name = "↓ Download";
-        expr = rate "node_network_receive_bytes_total" nic "5m";
-        field = {
-          unit = "Bps";
-          width = 100;
-        };
       }
     ];
   };
@@ -363,6 +298,7 @@
     custom ? {},
     w ? 12,
     showLegend ? true,
+    legendSortBy ? null,
   }: let
     indexed = builtins.genList (i: (builtins.elemAt series i) // {refId = builtins.elemAt refIds i;}) (builtins.length series);
     anyHidden = builtins.any (s: s.tooltipOnly or false) series;
@@ -455,12 +391,23 @@
         })
         indexed;
       options = {
-        legend = {
-          inherit showLegend;
-          displayMode = "table";
-          placement = "right";
-          calcs = ["lastNotNull" "max"];
-        };
+        legend =
+          {
+            inherit showLegend;
+            # px; Grafana's auto width truncates names like "hardin-nix (powered)"
+            width = 300;
+            displayMode = "table";
+            placement = "right";
+            calcs = ["lastNotNull" "max"];
+          }
+          // (
+            if legendSortBy == null
+            then {}
+            else {
+              sortBy = legendSortBy;
+              sortDesc = false;
+            }
+          );
         tooltip = {
           mode = "multi";
           # Sorting by value would interleave the tooltip-only series (other
@@ -519,7 +466,7 @@ in {
       title = "CPU";
       unit = "percentunit";
       x = 0;
-      y = 6;
+      y = 7;
       defaults = ratio;
       series = [
         {expr = cpu ri;}
@@ -543,7 +490,7 @@ in {
       title = "Memory used";
       unit = "percentunit";
       x = 12;
-      y = 6;
+      y = 7;
       defaults = ratio;
       series = [
         {expr = memory;}
@@ -566,9 +513,9 @@ in {
       title = "Network";
       unit = "Bps";
       x = 0;
-      y = 14;
-      w = 7;
-      showLegend = false; # "Network now" beside it is the legend
+      y = 15;
+      # Sorted by name, so each host's two rows sit together (↑ before ↓).
+      legendSortBy = "Name";
       description = "Physical interfaces (tailscale0 and container bridges excluded). Upload above zero, download below. Log scale, so a burst doesn't flatten the rest.";
       # Zero line between upload and download: one threshold at 0, drawn as a
       # line; neutral grey, since it marks the axis, not a state.
@@ -600,21 +547,20 @@ in {
       series = [
         {
           expr = rate "node_network_transmit_bytes_total" nic ri;
-          legend = "{{instance}} ↑ sent";
+          legend = "{{instance}} ↑";
         }
         {
           expr = rate "node_network_receive_bytes_total" nic ri;
-          legend = "{{instance}} ↓ received";
+          legend = "{{instance}} ↓";
           negate = true;
         }
       ];
     })
-    networkNow
     (timeseries {
       title = "Power draw";
       unit = "watt";
       x = 12;
-      y = 14;
+      y = 15;
       defaults.min = 0;
       description = "The best whole-machine figure each host has. hardin: Apple SMC Total System Power, measured at the board. hyperion: Intel RAPL psys, platform power as the SoC reports it. arrakis: CPU package + GPU only, a lower bound (no board, RAM, drives, fans or PSU losses). tycho is a VM with no power sensors. Hover for CPU and GPU power where available.";
       series = [
@@ -638,7 +584,7 @@ in {
       title = "GPU utilization";
       unit = "percentunit";
       x = 0;
-      y = 22;
+      y = 23;
       defaults = ratio;
       series = [
         {
@@ -651,7 +597,7 @@ in {
       title = "GPU temperature";
       unit = "celsius";
       x = 12;
-      y = 22;
+      y = 23;
       series = [{expr = gpuTemp;}];
     })
   ];
