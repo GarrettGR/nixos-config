@@ -105,6 +105,7 @@ in {
         m.nixos.ddc
         m.nixos.node-exporter
         m.nixos.nvidia-gpu-exporter
+        m.nixos.smartctl-exporter
       ];
       homeModules = [
         m.homeManager.linux

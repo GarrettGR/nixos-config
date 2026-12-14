@@ -28,6 +28,17 @@
     tycho-nix = "100.89.114.69";
   };
 
+  # Fixed series color per host for the "Machines" overview, so a host keeps
+  # its color in every panel. All four pairwise-distinct for common colour-
+  # vision deficiencies on both Grafana themes (dataviz validate_palette.js,
+  # --pairs all, surfaces #181b1f / #ffffff); avoids the status green/red.
+  hostColors = {
+    hyperion-nix = "#338ced"; # blue
+    arrakis-nix = "#e76624"; # orange
+    tycho-nix = "#00a888"; # aqua
+    hardin-nix = "#6a4ce2"; # violet
+  };
+
   # The host running `monitoring` with remoteWriteReceiver on.
   collector = "hyperion-nix";
 
@@ -40,6 +51,7 @@
   ports = {
     node = 9100;
     nvidia-gpu = 9835;
+    smartctl = 9633;
   };
 
   # One static_config per host so `instance` is the hostname rather than
@@ -47,6 +59,29 @@
   scrapeTarget = port: host: {
     targets = ["${tailnet.${host} or "127.0.0.1"}:${toString port}"];
     labels.instance = host;
+  };
+
+  # A switch that restarts tailscaled drops the tailnet address, and
+  # switch-to-configuration reports a tailnet-bound exporter as failed (status
+  # 4) before its 5s retry lands. Letting the bind succeed before the address
+  # exists removes the race outright. Host-wide side effect: a wrong IPv4 listen
+  # address in any service no longer fails at bind time, it just never receives
+  # traffic.
+  #
+  # Host-wide and unique-valued, so it lives in a keyed module: every exporter
+  # imports it, the module system includes it once.
+  tailnetNonlocalBind = {
+    key = "nixos-config/monitoring/tailnet-nonlocal-bind";
+    imports = [
+      ({
+        config,
+        lib,
+        ...
+      }: {
+        boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" =
+          lib.mkIf (tailnet ? ${config.networking.hostName}) 1;
+      })
+    ];
   };
 
   # A feature module running nixpkgs' `services.prometheus.exporters.<name>`,
@@ -59,6 +94,8 @@
     addr = tailnet.${config.networking.hostName} or null;
     onTailnet = addr != null;
   in {
+    imports = [tailnetNonlocalBind];
+
     services.prometheus.exporters.${name} = {
       enable = true;
       port = ports.${name};
@@ -79,20 +116,77 @@
       serviceConfig.RestartSec = "5s";
     };
 
-    # The retry above covers boot, but a switch that restarts tailscaled also
-    # drops the address, and switch-to-configuration reports the exporter as
-    # failed (status 4) before the retry lands. Letting the bind succeed before
-    # the address exists removes the race outright. Host-wide side effect: a
-    # wrong IPv4 listen address in any service no longer fails at bind time,
-    # it just never receives traffic.
-    boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" = lib.mkIf onTailnet 1;
-
     # A no-op where tailscale0 is already trusted (networking.nix); needed on
     # tycho, whose firewall only opens 80/443 publicly.
     networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf onTailnet [ports.${name}];
   };
+  # node_exporter's rapl collector (CPU package / Intel psys energy) reads
+  # /sys/class/powercap/intel-rapl:*/energy_uj, which the kernel makes
+  # root-only: fine-grained energy readings are a side channel (PLATYPUS,
+  # CVE-2020-8694). Open them to a group only the exporter joins, not to every
+  # user. udev applies this at boot (coldplug); after a switch without reboot,
+  # `sudo udevadm trigger --subsystem-match=powercap`. A no-op where there's no
+  # RAPL (hardin, tycho's VM).
+  raplAccess = {pkgs, ...}: {
+    users.groups.rapl = {};
+    services.udev.extraRules = ''
+      ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="${pkgs.coreutils}/bin/chgrp rapl /sys%p/energy_uj", RUN+="${pkgs.coreutils}/bin/chmod 0440 /sys%p/energy_uj"
+    '';
+    systemd.services.prometheus-node-exporter.serviceConfig.SupplementaryGroups = ["rapl"];
+  };
 in {
-  flake.modules.nixos.node-exporter = tailnetExporter "node";
+  flake.modules.nixos.node-exporter = {
+    imports = [(tailnetExporter "node") raplAccess];
+
+    services.prometheus.exporters.node = {
+      # Unit states, so failed services show up (the overview's Failed units).
+      enabledCollectors = ["systemd"];
+      extraFlags = [
+        # drivetemp's hwmon chips (named after the SCSI device: target<h>_<c>_
+        # <t>_<h>_<c>_<t>_<l>). Reading an HDD's temperature can reset its
+        # spin-down timer, and node_exporter reads hwmon every scrape, which
+        # would keep the drives spinning. drivetemp stays loaded for `sensors`
+        # and other on-demand tools; Grafana gets HDD temperatures from SMART.
+        "--collector.hwmon.chip-exclude=^target[0-9_]+$"
+      ];
+    };
+  };
+
+  # SMART health of every drive listed in custom.diskHealth (disk-health.nix),
+  # via smartctl_exporter. Standby-safe: it calls smartctl --nocheck=standby
+  # (its default), so a sleeping drive is skipped, not spun up. And it reads
+  # each drive at most every 30 minutes (smartd's default check interval),
+  # since any SMART read on an awake drive resets its idle timer: polling every
+  # minute would keep the HDDs from ever spinning down. NVMe temperatures stay
+  # live through node_exporter's hwmon.
+  flake.modules.nixos.smartctl-exporter = {
+    config,
+    lib,
+    ...
+  }: let
+    disks = config.custom.diskHealth or {};
+    devices = (disks.nvmeDevices or []) ++ (disks.hddDevices or []);
+  in {
+    imports = [(tailnetExporter "smartctl")];
+
+    assertions = [
+      {
+        # An empty list makes smartctl_exporter scan and poll every disk,
+        # including transient ones.
+        assertion = devices != [];
+        message = "smartctl-exporter: no drives; import disk-health and list custom.diskHealth.{nvme,hdd}Devices.";
+      }
+    ];
+
+    services.prometheus.exporters.smartctl = {
+      inherit devices;
+      maxInterval = "30m";
+    };
+
+    # HDD temperatures in hwmon for `sensors`; excluded from node_exporter
+    # (see node-exporter) so they're never read on a schedule.
+    boot.kernelModules = ["drivetemp"];
+  };
   flake.modules.nixos.nvidia-gpu-exporter = tailnetExporter "nvidia-gpu";
 
   flake.modules.nixos.prometheus-agent = {
@@ -178,6 +272,23 @@ in {
       pkgs.runCommand name {nativeBuildInputs = [pkgs.jq];} ''
         jq '.refresh = "auto"' ${src} > $out
       '';
+
+    drives = pkgs.writeText "drives.json" (builtins.toJSON (import ./_monitoring/drives-dashboard.nix));
+
+    fleetOverview = pkgs.writeText "fleet-overview.json" (builtins.toJSON (import ./_monitoring/fleet-overview-dashboard.nix {inherit hostColors;}));
+
+    dashboards = lib.mapAttrs withAutoRefresh (
+      {
+        "fleet-overview.json" = fleetOverview;
+        "node-exporter-full.json" = nodeExporterFull;
+      }
+      // lib.optionalAttrs cfg.appleSiliconDashboard {"apple-silicon.json" = appleSilicon;}
+      // lib.optionalAttrs (cfg.targets ? smartctl) {"drives.json" = drives;}
+      // lib.optionalAttrs (cfg.targets ? nvidia-gpu) {
+        "nvidia-gpu-metrics.json" = nvidiaDashboard "nvidia-gpu-metrics.json" "sha256-sJJlq8vLw560FFPWQneJTvhH4h6HZ0A+oKnyL5mKm1Q=";
+        "nvidia-gpu-overview.json" = nvidiaDashboard "nvidia-gpu-overview.json" "sha256-dOiffWVVA/DoDiiUbUyv0FtUook42HIiOBHkiLXrgOE=";
+      }
+    );
 
     appleSilicon = pkgs.writeText "apple-silicon.json" (builtins.toJSON (import ./_monitoring/apple-silicon-dashboard.nix));
 
@@ -275,7 +386,11 @@ in {
             };
             users.allow_sign_up = false;
             "auth.anonymous".enabled = false;
-            dashboards.min_refresh_interval = cfg.scrapeInterval;
+            dashboards = {
+              min_refresh_interval = cfg.scrapeInterval;
+              # The same file is also provisioned, so it's listed and searchable.
+              default_home_dashboard_path = "${dashboards."fleet-overview.json"}";
+            };
             analytics.reporting_enabled = false;
           };
 
@@ -295,14 +410,7 @@ in {
             dashboards.settings.providers = [
               {
                 name = "default";
-                options.path = pkgs.linkFarm "grafana-dashboards" (lib.mapAttrs withAutoRefresh (
-                  {"node-exporter-full.json" = nodeExporterFull;}
-                  // lib.optionalAttrs cfg.appleSiliconDashboard {"apple-silicon.json" = appleSilicon;}
-                  // lib.optionalAttrs (cfg.targets ? nvidia-gpu) {
-                    "nvidia-gpu-metrics.json" = nvidiaDashboard "nvidia-gpu-metrics.json" "sha256-sJJlq8vLw560FFPWQneJTvhH4h6HZ0A+oKnyL5mKm1Q=";
-                    "nvidia-gpu-overview.json" = nvidiaDashboard "nvidia-gpu-overview.json" "sha256-dOiffWVVA/DoDiiUbUyv0FtUook42HIiOBHkiLXrgOE=";
-                  }
-                ));
+                options.path = pkgs.linkFarm "grafana-dashboards" dashboards;
               }
             ];
           };
