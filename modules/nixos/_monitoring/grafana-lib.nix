@@ -70,6 +70,7 @@ rec {
     hide ? [],
     extraOverrides ? [],
     sortBy ? [],
+    cellHeight ? "sm",
   }: let
     indexed = builtins.genList (i: (builtins.elemAt columns i) // {refId = builtins.elemAt refIds i;}) (builtins.length columns);
     nKeys = builtins.length keys;
@@ -133,10 +134,10 @@ rec {
             }) (builtins.filter (c: c.hidden or false) indexed));
           indexByName =
             builtins.listToAttrs (builtins.genList (i: {
-              name = (builtins.elemAt keys i).label;
-              value = i;
-            })
-            nKeys)
+                name = (builtins.elemAt keys i).label;
+                value = i;
+              })
+              nKeys)
             // builtins.listToAttrs (builtins.genList (i: {
                 name = "Value #${builtins.elemAt refIds i}";
                 value = nKeys + i;
@@ -158,8 +159,7 @@ rec {
     ];
     options = {
       showHeader = true;
-      cellHeight = "sm";
-      inherit sortBy;
+      inherit cellHeight sortBy;
     };
     fieldConfig = {
       defaults.custom.align = "auto";

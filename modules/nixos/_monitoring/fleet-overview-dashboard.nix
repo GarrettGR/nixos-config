@@ -214,13 +214,18 @@
   gpuGauge = gauge // {noValue = "–";};
 
   table = lib.mergedTable {
-    title = "Machines";
+    # Untitled: the dashboard is "Machines", and the title bar is what made
+    # four hosts overflow one grid row less (Grafana heights step ~38px).
+    title = "";
     gridPos = {
       x = 0;
       y = 0;
       w = 24;
-      h = 7;
+      h = 6;
     };
+    # Medium rows: with Grafana's ~38px grid steps, four hosts at the small
+    # row height leave a ~30px gap in a 6-row panel; medium rows fill it.
+    cellHeight = "md";
     inherit columns;
     keys = [
       {
@@ -466,7 +471,7 @@ in {
       title = "CPU";
       unit = "percentunit";
       x = 0;
-      y = 7;
+      y = 6;
       defaults = ratio;
       series = [
         {expr = cpu ri;}
@@ -490,7 +495,7 @@ in {
       title = "Memory used";
       unit = "percentunit";
       x = 12;
-      y = 7;
+      y = 6;
       defaults = ratio;
       series = [
         {expr = memory;}
@@ -513,7 +518,7 @@ in {
       title = "Network";
       unit = "Bps";
       x = 0;
-      y = 15;
+      y = 14;
       # Sorted by name, so each host's two rows sit together (↑ before ↓).
       legendSortBy = "Name";
       description = "Physical interfaces (tailscale0 and container bridges excluded). Upload above zero, download below. Log scale, so a burst doesn't flatten the rest.";
@@ -560,7 +565,7 @@ in {
       title = "Power draw";
       unit = "watt";
       x = 12;
-      y = 15;
+      y = 14;
       defaults.min = 0;
       description = "The best whole-machine figure each host has. hardin: Apple SMC Total System Power, measured at the board. hyperion: Intel RAPL psys, platform power as the SoC reports it. arrakis: CPU package + GPU only, a lower bound (no board, RAM, drives, fans or PSU losses). tycho is a VM with no power sensors. Hover for CPU and GPU power where available.";
       series = [
@@ -584,7 +589,7 @@ in {
       title = "GPU utilization";
       unit = "percentunit";
       x = 0;
-      y = 23;
+      y = 22;
       defaults = ratio;
       series = [
         {
@@ -597,7 +602,7 @@ in {
       title = "GPU temperature";
       unit = "celsius";
       x = 12;
-      y = 23;
+      y = 22;
       series = [{expr = gpuTemp;}];
     })
   ];
