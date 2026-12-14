@@ -29,6 +29,7 @@
   services.containers = {
     enableDocker = true;
     enableSingularity = true;
+    enableNvidia = true;
   };
 
   home-manager.users.${flakeUser.name}.imports = [./home-manager];

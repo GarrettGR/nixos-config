@@ -14,9 +14,6 @@ in {
       enableOnBoot = true;
     };
 
-    # TODO: setup / allow GPU pass-through on systems with supported hardware (??)
-    # i.e. nvidia container toolkit or something else (??)
-
     users.users.${cfg.user}.extraGroups = ["docker"];
 
     environment.systemPackages = with pkgs; [
