@@ -19,6 +19,8 @@
 
   networking.hostName = "hyperion-nix";
 
+  home-manager.sharedModules = [{stylix.targets.qt.enable = false;}];
+
   systemd.targets.sleep.enable = false;
   systemd.targets.suspend.enable = false;
   systemd.targets.hibernate.enable = false;

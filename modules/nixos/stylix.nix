@@ -6,6 +6,9 @@
     stylix = {
       enable = true;
 
+      # should probably re-enable once release matches...
+      enableReleaseChecks = false;
+
       base16Scheme = "${pkgs.base16-schemes}/share/themes/catppuccin-mocha.yaml";
 
       polarity = "dark";
