@@ -119,6 +119,13 @@
     };
 
     nixflix.url = "github:kiriwalawren/nixflix";
+
+    # canora, the Spotify library browser that drives Soloist
+    # (modules/home/soloist.nix).
+    canora = {
+      url = "github:GarrettGR/canora";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   # Dendritic entry point: flake-parts + import-tree over ./modules. Every file
