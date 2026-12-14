@@ -104,6 +104,13 @@
 
     stylix.url = "github:danth/stylix";
 
+    # lumen, the per-output brightness daemon (modules/brightness.nix).
+    lumen = {
+      url = "github:GarrettGR/lumen";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
+    };
+
     # Atoll, the Quickshell desktop shell (modules/home/atoll.nix).
     atoll = {
       url = "github:GarrettGR/atoll";

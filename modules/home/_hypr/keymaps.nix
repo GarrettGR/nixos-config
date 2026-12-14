@@ -97,9 +97,9 @@ in {
         (bindRepeat "XF86AudioMute" (exec "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
         (bindRepeat "XF86AudioMicMute" (exec "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"))
 
-        # Focused output: backlight, DDC or gamma, whichever it supports.
-        (bindRepeat "XF86MonBrightnessUp" (exec "brightness up 5"))
-        (bindRepeat "XF86MonBrightnessDown" (exec "brightness down 5"))
+        # Focused output, by whichever method lumen picked for it.
+        (bindRepeat "XF86MonBrightnessUp" (exec "lumen up 5"))
+        (bindRepeat "XF86MonBrightnessDown" (exec "lumen down 5"))
         (bindRepeat "ALT + XF86MonBrightnessUp" (exec "brightnessctl -d kbd_backlight s 10%+"))
         (bindRepeat "ALT + XF86MonBrightnessDown" (exec "brightnessctl -d kbd_backlight s 10%-"))
 

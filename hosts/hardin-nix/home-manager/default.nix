@@ -17,11 +17,6 @@
     height = 32;
   };
   
-  # Asahi's display driver has no gamma LUTs (wl-gammarelay-rs gets
-  # gamma_control "failed"), so external monitors have no brightness method
-  # yet; its CRTCs do support CTM, which the stage-2 brightness daemon will use.
-  brightness.gamma.enable = false;
-
   # M2 Max: cpu0-3 are the efficiency (Blizzard) cores, cpu4-11 performance
   # (Avalanche); same split as the Apple Silicon Grafana dashboard.
   programs.atoll.metrics.cpuClusters = {

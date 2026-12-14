@@ -62,11 +62,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797224983,
-        "narHash": "sha256-xMmTsSSHsQzXo+C3JBwTgrOummRjINKbT88hvp/RFH4=",
+        "lastModified": 1797236801,
+        "narHash": "sha256-cVknbgm/2TtiwRvvH2KJn4mRlS5p9w2y8mj6dQLZQ/c=",
         "owner": "GarrettGR",
         "repo": "atoll",
-        "rev": "ca88de4bec3f9f3db8ac357b7049325a4d3010b0",
+        "rev": "9cc5d616ba861711b08afaff0f24c56d5d9057ab",
         "type": "github"
       },
       "original": {
@@ -992,6 +992,29 @@
         "type": "github"
       }
     },
+    "lumen": {
+      "inputs": {
+        "flake-parts": [
+          "flake-parts"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797235287,
+        "narHash": "sha256-+zQJWwrsiVNhqQ94ftgx+gRhud0sPSfpvC7Bac90Elk=",
+        "owner": "GarrettGR",
+        "repo": "lumen",
+        "rev": "79777f2a9ca70012f2fa9494d6a7fbdeef43e855",
+        "type": "github"
+      },
+      "original": {
+        "owner": "GarrettGR",
+        "repo": "lumen",
+        "type": "github"
+      }
+    },
     "mkdocs-catppuccin": {
       "flake": false,
       "locked": {
@@ -1401,6 +1424,7 @@
         "hyprland": "hyprland",
         "hyprlock": "hyprlock",
         "import-tree": "import-tree",
+        "lumen": "lumen",
         "nix-darwin": "nix-darwin",
         "nix-index-database": "nix-index-database",
         "nix-jetbrains-plugins": "nix-jetbrains-plugins",
