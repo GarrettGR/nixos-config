@@ -5,6 +5,8 @@
 #   nvidia-gpu-exporter
 #                     hosts with NVIDIA cards (node_exporter sees nothing of
 #                     them). nvidia-smi based; same exposure as node-exporter.
+#   process-exporter  per-process-name CPU / memory / IO (process-exporter),
+#                     user processes only. Same exposure as node-exporter.
 #   monitoring        the collector: Prometheus scraping `monitoring.targets`,
 #                     and Grafana. Imports node-exporter itself. Defaults are
 #                     hardin's local Asahi debug stack (1s scrape, loopback
@@ -52,6 +54,7 @@
     node = 9100;
     nvidia-gpu = 9835;
     smartctl = 9633;
+    process = 9256;
   };
 
   # One static_config per host so `instance` is the hostname rather than
@@ -207,6 +210,25 @@ in {
       })
     ];
   };
+  # Groups by command name (comm). Kernel threads have an empty cmdline, so
+  # `.+` leaves them out: on arrakis they were ~640 of ~710 groups (16k series),
+  # most with churning names (kworker/…). Per-thread metrics off: with them
+  # each group's series roughly triple. Measured on arrakis: 70 groups, ~1.7k
+  # series, ~24 MB RSS, ~0.2 s per scrape (it reads all of /proc regardless).
+  flake.modules.nixos.process-exporter = {
+    key = "nixos-config/monitoring/process-exporter";
+    imports = [(tailnetExporter "process")];
+    services.prometheus.exporters.process = {
+      settings.process_names = [
+        {
+          name = "{{.Comm}}";
+          cmdline = [".+"];
+        }
+      ];
+      extraFlags = ["-threads=false"];
+    };
+  };
+
   flake.modules.nixos.nvidia-gpu-exporter = {
     key = "nixos-config/monitoring/nvidia-gpu-exporter";
     imports = [(tailnetExporter "nvidia-gpu")];
@@ -317,6 +339,35 @@ in {
         jq '.refresh = "auto"' ${src} > $out
       '';
 
+    # grafana.com's "Named processes" (249, rev 2: the only one, from 2016),
+    # for process-exporter. Exported for UI import, so its datasource is a
+    # ${DS_PROMETHEUS} input that file provisioning never fills in; point it at
+    # the provisioned uid. It also has no host picker, so add one and filter
+    # every query (and the process list) by it.
+    namedProcesses = pkgs.runCommand "named-processes.json" {
+      nativeBuildInputs = [pkgs.jq];
+      src = pkgs.fetchurl {
+        url = "https://grafana.com/api/dashboards/249/revisions/2/download";
+        hash = "sha256-fX+krJmDDSwC87Xoecy70vUnLdOQ8sKkXPppgQy/FVE=";
+      };
+      filter = ''
+        del(.__inputs, .__requires, .id)
+        | .uid = "named-processes"
+        | walk(if . == "''${DS_PROMETHEUS}" then {type: "prometheus", uid: "prometheus"} else . end)
+        | walk(if type == "string" then gsub("groupname=~\"\\$processes\""; "instance=\"$host\", groupname=~\"$processes\"") else . end)
+        | .templating.list |= map(if .name == "processes" then .query = "label_values(namedprocess_namegroup_cpu_seconds_total{instance=\"$host\"},groupname)" else . end)
+        | .templating.list = [{
+            name: "host", label: "Host", type: "query", refresh: 1, sort: 1,
+            datasource: {type: "prometheus", uid: "prometheus"},
+            query: "label_values(namedprocess_namegroup_num_procs, instance)",
+            multi: false, includeAll: false, hide: 0, options: [], current: {}
+          }] + .templating.list
+      '';
+      passAsFile = ["filter"];
+    } ''
+      jq -f "$filterPath" "$src" > $out
+    '';
+
     drives = pkgs.writeText "drives.json" (builtins.toJSON (import ./_monitoring/drives-dashboard.nix));
 
     fleetOverview = pkgs.writeText "fleet-overview.json" (builtins.toJSON (import ./_monitoring/fleet-overview-dashboard.nix {inherit hostColors;}));
@@ -328,6 +379,7 @@ in {
       }
       // lib.optionalAttrs cfg.appleSiliconDashboard {"apple-silicon.json" = appleSilicon;}
       // lib.optionalAttrs (cfg.targets ? smartctl) {"drives.json" = drives;}
+      // lib.optionalAttrs (cfg.targets ? process) {"named-processes.json" = namedProcesses;}
       // lib.optionalAttrs (cfg.targets ? nvidia-gpu) {
         "nvidia-gpu-metrics.json" = nvidiaDashboard "nvidia-gpu-metrics.json" "sha256-sJJlq8vLw560FFPWQneJTvhH4h6HZ0A+oKnyL5mKm1Q=";
         "nvidia-gpu-overview.json" = nvidiaDashboard "nvidia-gpu-overview.json" "sha256-dOiffWVVA/DoDiiUbUyv0FtUook42HIiOBHkiLXrgOE=";
