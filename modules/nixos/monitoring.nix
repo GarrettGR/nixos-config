@@ -270,6 +270,7 @@ in {
             };
             security = {
               secret_key = "$__file{${grafanaDataDir}/secret_key}";
+              admin_user = top.flake.user.name;
               admin_password = "$__file{${grafanaDataDir}/admin_password}";
             };
             users.allow_sign_up = false;
