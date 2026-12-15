@@ -75,7 +75,7 @@
   # series would make a host's line split in two the moment its basis changes
   # (e.g. RAPL becoming readable), so the Power draw description says which
   # is which instead.
-  wall = ''max by (instance) (baytech_power_watts{job="snmp"})'';
+  wall = ''max by (instance) (baytech_power_watts{job="baytech"})'';
   totalPower = w: ''
     ${wall}
     or (${smcTotal} unless on(instance) ${wall})
@@ -577,7 +577,7 @@ in {
       x = 12;
       y = 14;
       defaults.min = 0;
-      description = "The best whole-machine figure each host has. arrakis: measured at the wall by a Baytech RPC3 power controller, everything including PSU losses, in 1 W steps updated every ~15-60s; when the meter is unreachable, CPU package + GPU only, a lower bound (no board, RAM, drives, fans or PSU losses). hardin: Apple SMC Total System Power, measured at the board. hyperion: Intel RAPL psys, platform power as the SoC reports it. tycho is a VM with no power sensors. Hover for CPU and GPU power where available.";
+      description = "The best whole-machine figure each host has. arrakis: measured at the wall by a Baytech RPC3 power controller, everything including PSU losses, in 1 W steps; when the meter is unreachable, CPU package + GPU only, a lower bound (no board, RAM, drives, fans or PSU losses). hardin: Apple SMC Total System Power, measured at the board. hyperion: Intel RAPL psys, platform power as the SoC reports it. tycho is a VM with no power sensors. Hover for CPU and GPU power where available.";
       series = [
         {
           expr = totalPower ri;

@@ -8,9 +8,10 @@
 #   process-exporter  per-process-name CPU / memory / IO (process-exporter),
 #                     user processes only. Same exposure as node-exporter.
 #   pdu-exporter      wall power from a Baytech RPC3-NC on a dedicated NIC of
-#                     the host (`monitoring.pdu.interface`), via snmp_exporter.
-#                     Same exposure as node-exporter. The meter covers the
-#                     whole unit, so only the host itself should be plugged in.
+#                     the host (`monitoring.pdu.interface`), read over telnet
+#                     (_monitoring/baytech-exporter.py). Same exposure as
+#                     node-exporter. The meter covers the whole unit, so only
+#                     the host itself should be plugged in.
 #   monitoring        the collector: Prometheus scraping `monitoring.targets`,
 #                     and Grafana. Imports node-exporter itself. Defaults are
 #                     hardin's local Asahi debug stack (1s scrape, loopback
@@ -59,7 +60,7 @@
     nvidia-gpu = 9835;
     smartctl = 9633;
     process = 9256;
-    snmp = 9116;
+    baytech = 9118;
   };
 
   # The Baytech RPC3-NC on the host running pdu-exporter: its network card is
@@ -72,19 +73,6 @@
     address = "192.168.99.10";
     hostAddress = "192.168.99.1";
     prefixLength = 24;
-    module = "baytech_rpc3";
-    auth = "public_v1";
-  };
-
-  # Settings beyond targets for jobs that need them, by job name. snmp_exporter
-  # is multi-target: the scrape names the device and module to query.
-  jobSettings.snmp = {
-    metrics_path = "/snmp";
-    params = {
-      target = [pdu.address];
-      module = [pdu.module];
-      auth = [pdu.auth];
-    };
   };
 
   # One static_config per host so `instance` is the hostname rather than
@@ -287,22 +275,19 @@ in {
   flake.modules.nixos.pdu-exporter = {
     key = "nixos-config/monitoring/pdu-exporter";
     imports = [
-      (tailnetExporter "snmp")
+      tailnetNonlocalBind
       ({
         config,
         lib,
+        pkgs,
         ...
       }: let
         iface = config.monitoring.pdu.interface;
-        # Baytech enterprise 4779, unit 1's row (all F4.00 firmware shows).
-        # Read off a walk and checked against the telnet `status` command.
-        unit = column: "1.3.6.1.4.1.4779.1.3.5.2.1.${toString column}";
-        gauge = name: oid: help: extra:
-          {
-            inherit name oid help;
-            type = "gauge";
-          }
-          // extra;
+        addr = tailnet.${config.networking.hostName} or null;
+        onTailnet = addr != null;
+        exporter =
+          pkgs.writers.writePython3Bin "baytech-exporter" {flakeIgnore = ["E501"];}
+          (builtins.readFile ./_monitoring/baytech-exporter.py);
       in {
         options.monitoring.pdu.interface = lib.mkOption {
           type = lib.types.str;
@@ -346,26 +331,55 @@ in {
           # The firewall only opens 1024-65535 (networking.nix).
           networking.firewall.interfaces.${iface}.allowedUDPPorts = [67];
 
-          services.prometheus.exporters.snmp.configuration = {
-            auths.${pdu.auth} = {
-              # The unit's read and write communities are both "public".
-              community = "public";
-              version = 1;
-            };
-            modules.${pdu.module} = {
-              timeout = "5s";
-              retries = 2;
-              # Whole-unit readings; the RPC3 has no per-outlet metering. The
-              # module refreshes them every ~15-60s.
-              get = map (c: "${unit c}.1") [6 7 8] ++ ["1.3.6.1.4.1.4779.1.3.5.9.1.8.1.1"];
-              metrics = [
-                (gauge "baytech_voltage_volts" (unit 6) "True RMS voltage." {scale = 0.1;})
-                (gauge "baytech_power_watts" (unit 7) "Average real power through the whole unit, in 1 W steps." {})
-                (gauge "baytech_temperature_celsius" (unit 8) "Internal temperature." {scale = 0.1;})
-                (gauge "baytech_current_amperes" "1.3.6.1.4.1.4779.1.3.5.9.1.8" "True RMS current through the whole unit." {scale = 0.01;})
+          # Not snmp_exporter: the unit's SNMP agent has live voltage and
+          # current, but only refreshes its power reading when someone runs
+          # `status` on the console (115 W over SNMP through a 51 -> 147 W
+          # swing in CPU package power, while telnet read 117 -> 236 W). So
+          # the exporter runs `status` itself on every scrape.
+          systemd.services.prometheus-baytech-exporter = {
+            description = "Prometheus exporter for the Baytech RPC3-NC (telnet)";
+            wantedBy = ["multi-user.target"];
+            # Same boot race as tailnetExporter: the tailnet address needs
+            # tailscaled, and the retry outlasts systemd's start limit.
+            after = ["network.target"] ++ lib.optional onTailnet "tailscaled.service";
+            wants = lib.optional onTailnet "tailscaled.service";
+            serviceConfig = {
+              ExecStart = lib.escapeShellArgs [
+                (lib.getExe exporter)
+                "--listen"
+                "${
+                  if onTailnet
+                  then addr
+                  else "127.0.0.1"
+                }:${toString ports.baytech}"
+                "--target"
+                pdu.address
               ];
+              Restart = "always";
+              RestartSec = "5s";
+              DynamicUser = true;
+              CapabilityBoundingSet = [""];
+              NoNewPrivileges = true;
+              PrivateDevices = true;
+              PrivateTmp = true;
+              ProtectSystem = "strict";
+              ProtectHome = true;
+              ProtectClock = true;
+              ProtectControlGroups = true;
+              ProtectHostname = true;
+              ProtectKernelLogs = true;
+              ProtectKernelModules = true;
+              ProtectKernelTunables = true;
+              ProtectProc = "invisible";
+              RestrictAddressFamilies = ["AF_INET" "AF_INET6" "AF_UNIX"];
+              RestrictNamespaces = true;
+              RestrictRealtime = true;
+              LockPersonality = true;
+              SystemCallArchitectures = "native";
+              SystemCallFilter = ["@system-service" "~@privileged"];
             };
           };
+          networking.firewall.interfaces.tailscale0.allowedTCPPorts = lib.mkIf onTailnet [ports.baytech];
         };
       })
     ];
@@ -600,8 +614,7 @@ in {
               {
                 job_name = job;
                 static_configs = map (scrapeTarget ports.${job}) hosts;
-              }
-              // jobSettings.${job} or {})
+              })
             cfg.targets;
         };
 
