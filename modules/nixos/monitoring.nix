@@ -135,16 +135,35 @@
   # root-only: fine-grained energy readings are a side channel (PLATYPUS,
   # CVE-2020-8694). Open them to a group only the exporter joins, not to every
   # user. Every zone, MMIO ones (intel-rapl-mmio:*, e.g. hyperion) included:
-  # one unreadable zone fails the whole collector. udev applies this at boot
-  # (coldplug); after a switch without reboot,
-  # `sudo udevadm trigger --subsystem-match=powercap`. A no-op where there's no
+  # one unreadable zone fails the whole collector. A no-op where there's no
   # RAPL (hardin, tycho's VM).
+  #
+  # Applied twice. The exporter does it itself before every start, as root
+  # (`+`: outside its sandbox): udev's boot-time add alone wasn't enough. On
+  # hyperion's 2026-12-14 boot the rule matched intel-rapl-mmio:0 (as
+  # `udevadm test` shows) but the zone stayed root-only while the MSR zones
+  # handled 30ms later were fixed, so psys was missing until a manual add.
+  # The udev rule stays for zones registered while the exporter runs. To
+  # replay it by hand: `sudo udevadm trigger --action=add
+  # --subsystem-match=powercap` (a bare trigger sends `change`, which the rule
+  # ignores).
   raplAccess = {pkgs, ...}: {
     users.groups.rapl = {};
     services.udev.extraRules = ''
       ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*:*", RUN+="${pkgs.coreutils}/bin/chgrp rapl /sys%p/energy_uj", RUN+="${pkgs.coreutils}/bin/chmod 0440 /sys%p/energy_uj"
     '';
-    systemd.services.prometheus-node-exporter.serviceConfig.SupplementaryGroups = ["rapl"];
+    systemd.services.prometheus-node-exporter.serviceConfig = {
+      SupplementaryGroups = ["rapl"];
+      ExecStartPre = [
+        "+${pkgs.writeShellScript "rapl-access" ''
+          for f in /sys/class/powercap/intel-rapl*:*/energy_uj; do
+            [ -e "$f" ] || continue
+            { ${pkgs.coreutils}/bin/chgrp rapl "$f" && ${pkgs.coreutils}/bin/chmod 0440 "$f"; } \
+              || echo "rapl-access: $f: failed" >&2
+          done
+        ''}"
+      ];
+    };
   };
 in {
   flake.modules.nixos.node-exporter = {
