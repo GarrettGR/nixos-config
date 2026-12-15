@@ -43,6 +43,7 @@
       nvidia-gpu = ["arrakis-nix" "hyperion-nix"];
       smartctl = ["arrakis-nix" "hyperion-nix"];
       process = ["arrakis-nix" "hyperion-nix"];
+      snmp = ["arrakis-nix"]; # wall power, Baytech RPC3-NC (pdu-exporter)
     };
     remoteWriteReceiver = true; # hardin-nix pushes via prometheus-agent
     retentionSize = "50GB"; # ~280GB free on /; 30d retention likely binds first

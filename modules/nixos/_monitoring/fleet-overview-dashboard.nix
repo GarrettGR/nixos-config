@@ -53,10 +53,13 @@
 
   # Power. Each host's line is the best whole-machine figure it has, and says
   # which (tycho, a VM, has no power sensors):
+  #   wall      a Baytech RPC3 metering the host's PSU at the outlet (arrakis,
+  #             pdu-exporter): everything, PSU losses included. Wins over the
+  #             rest whenever it's there.
   #   hardin    Apple SMC "Total System Power": measured at the board.
   #   hyperion  Intel RAPL psys: platform power as the SoC reports it.
-  #   arrakis   CPU package + GPU: a lower bound (no board, RAM, drives, fans,
-  #             PSU losses). Labelled "(CPU only)" / "(GPU only)" when one of
+  #   arrakis   without the wall meter, CPU package + GPU: a lower bound (no
+  #             board, RAM, drives, fans, PSU losses). Labelled "(CPU only)" / "(GPU only)" when one of
   #             the two is missing (e.g. RAPL not readable).
   # CPU and GPU power are tooltip-only extras where they exist.
   smcTotal = ''max by (instance) (node_hwmon_power_watt{${node}, chip=~".*macsmc_hwmon"} * on(instance, chip, sensor) group_left(label) node_hwmon_sensor_label{${node}, label="Total System Power"})'';
@@ -72,11 +75,13 @@
   # series would make a host's line split in two the moment its basis changes
   # (e.g. RAPL becoming readable), so the Power draw description says which
   # is which instead.
+  wall = ''max by (instance) (baytech_power_watts{job="snmp"})'';
   totalPower = w: ''
-    ${smcTotal}
-    or (${psys w} unless on(instance) ${smcTotal})
+    ${wall}
+    or (${smcTotal} unless on(instance) ${wall})
+    or (${psys w} unless on(instance) (${wall} or ${smcTotal}))
     or (((${cpuPower w} + ${nvidiaPower}) or ${cpuPower w} or ${nvidiaPower})
-      unless on(instance) (${smcTotal} or ${psys w}))'';
+      unless on(instance) (${wall} or ${smcTotal} or ${psys w}))'';
 
   # --- table -------------------------------------------------------------
 
@@ -572,7 +577,7 @@ in {
       x = 12;
       y = 14;
       defaults.min = 0;
-      description = "The best whole-machine figure each host has. hardin: Apple SMC Total System Power, measured at the board. hyperion: Intel RAPL psys, platform power as the SoC reports it. arrakis: CPU package + GPU only, a lower bound (no board, RAM, drives, fans or PSU losses). tycho is a VM with no power sensors. Hover for CPU and GPU power where available.";
+      description = "The best whole-machine figure each host has. arrakis: measured at the wall by a Baytech RPC3 power controller, everything including PSU losses, in 1 W steps updated every ~15-60s; when the meter is unreachable, CPU package + GPU only, a lower bound (no board, RAM, drives, fans or PSU losses). hardin: Apple SMC Total System Power, measured at the board. hyperion: Intel RAPL psys, platform power as the SoC reports it. tycho is a VM with no power sensors. Hover for CPU and GPU power where available.";
       series = [
         {
           expr = totalPower ri;

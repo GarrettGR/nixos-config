@@ -26,6 +26,9 @@
 
   networking.hostName = "arrakis-nix";
 
+  # The Baytech RPC3-NC metering arrakis's own PSU (pdu-exporter).
+  monitoring.pdu.interface = "enp69s0";
+
   services.containers = {
     enableDocker = true;
     enableSingularity = true;

@@ -7,6 +7,10 @@
 #                     them). nvidia-smi based; same exposure as node-exporter.
 #   process-exporter  per-process-name CPU / memory / IO (process-exporter),
 #                     user processes only. Same exposure as node-exporter.
+#   pdu-exporter      wall power from a Baytech RPC3-NC on a dedicated NIC of
+#                     the host (`monitoring.pdu.interface`), via snmp_exporter.
+#                     Same exposure as node-exporter. The meter covers the
+#                     whole unit, so only the host itself should be plugged in.
 #   monitoring        the collector: Prometheus scraping `monitoring.targets`,
 #                     and Grafana. Imports node-exporter itself. Defaults are
 #                     hardin's local Asahi debug stack (1s scrape, loopback
@@ -55,6 +59,32 @@
     nvidia-gpu = 9835;
     smartctl = 9633;
     process = 9256;
+    snmp = 9116;
+  };
+
+  # The Baytech RPC3-NC on the host running pdu-exporter: its network card is
+  # 10 Mbps half-duplex only, and passed no traffic through the UniFi gateway,
+  # so it sits alone on a spare NIC of the host it meters, which serves it
+  # DHCP. It only asks at power-on (five requests over ~20s, then never again),
+  # so the lease is infinite and the address is fixed by its MAC.
+  pdu = {
+    mac = "00:c0:48:32:62:86";
+    address = "192.168.99.10";
+    hostAddress = "192.168.99.1";
+    prefixLength = 24;
+    module = "baytech_rpc3";
+    auth = "public_v1";
+  };
+
+  # Settings beyond targets for jobs that need them, by job name. snmp_exporter
+  # is multi-target: the scrape names the device and module to query.
+  jobSettings.snmp = {
+    metrics_path = "/snmp";
+    params = {
+      target = [pdu.address];
+      module = [pdu.module];
+      auth = [pdu.auth];
+    };
   };
 
   # One static_config per host so `instance` is the hostname rather than
@@ -252,6 +282,93 @@ in {
     key = "nixos-config/monitoring/nvidia-gpu-exporter";
     imports = [(tailnetExporter "nvidia-gpu")];
     services.prometheus.exporters.nvidia-gpu.extraFlags = ["--collect.compute-apps"];
+  };
+
+  flake.modules.nixos.pdu-exporter = {
+    key = "nixos-config/monitoring/pdu-exporter";
+    imports = [
+      (tailnetExporter "snmp")
+      ({
+        config,
+        lib,
+        ...
+      }: let
+        iface = config.monitoring.pdu.interface;
+        # Baytech enterprise 4779, unit 1's row (all F4.00 firmware shows).
+        # Read off a walk and checked against the telnet `status` command.
+        unit = column: "1.3.6.1.4.1.4779.1.3.5.2.1.${toString column}";
+        gauge = name: oid: help: extra:
+          {
+            inherit name oid help;
+            type = "gauge";
+          }
+          // extra;
+      in {
+        options.monitoring.pdu.interface = lib.mkOption {
+          type = lib.types.str;
+          example = "enp69s0";
+          description = "NIC the Baytech is cabled to directly, given to it alone.";
+        };
+
+        config = {
+          # The address on the link, through NetworkManager like every other
+          # interface. Ethernet needs carrier to activate, so it's only there
+          # while the Baytech is powered: dnsmasq's bind-dynamic follows it.
+          networking.networkmanager.ensureProfiles.profiles.baytech-pdu = {
+            connection = {
+              id = "Baytech PDU";
+              type = "ethernet";
+              interface-name = iface;
+              autoconnect = true;
+            };
+            ipv4 = {
+              method = "manual";
+              address1 = "${pdu.hostAddress}/${toString pdu.prefixLength}";
+              never-default = true;
+            };
+            ipv6.method = "disabled";
+          };
+
+          # DHCP for the Baytech only; DNS off. No router or DNS server given:
+          # nothing but this host ever talks to it.
+          services.dnsmasq = {
+            enable = true;
+            resolveLocalQueries = false;
+            settings = {
+              port = 0;
+              interface = iface;
+              bind-dynamic = true;
+              dhcp-range = ["${pdu.address},static,255.255.255.0,infinite"];
+              dhcp-host = ["${pdu.mac},${pdu.address},infinite"];
+              dhcp-option = ["option:router" "option:dns-server"];
+            };
+          };
+          # The firewall only opens 1024-65535 (networking.nix).
+          networking.firewall.interfaces.${iface}.allowedUDPPorts = [67];
+
+          services.prometheus.exporters.snmp.configuration = {
+            auths.${pdu.auth} = {
+              # The unit's read and write communities are both "public".
+              community = "public";
+              version = 1;
+            };
+            modules.${pdu.module} = {
+              timeout = "5s";
+              retries = 2;
+              # Whole-unit readings; the RPC3 has no per-outlet metering. The
+              # module refreshes them every ~15-60s.
+              get = map (c: "${unit c}.1") [6 7 8] ++ ["1.3.6.1.4.1.4779.1.3.5.9.1.8.1.1"];
+              metrics = [
+                (gauge "baytech_voltage_volts" (unit 6) "True RMS voltage." {scale = 0.1;})
+                (gauge "baytech_power_watts" (unit 7) "Average real power through the whole unit, in 1 W steps." {})
+                (gauge "baytech_temperature_celsius" (unit 8) "Internal temperature." {scale = 0.1;})
+                (gauge "baytech_current_amperes" "1.3.6.1.4.1.4779.1.3.5.9.1.8" "True RMS current through the whole unit." {scale = 0.01;})
+              ];
+            };
+          };
+        };
+      })
+    ];
   };
 
   flake.modules.nixos.prometheus-agent = {
@@ -479,10 +596,12 @@ in {
           extraFlags = ["--storage.tsdb.retention.size=${cfg.retentionSize}"];
           globalConfig.scrape_interval = cfg.scrapeInterval;
           scrapeConfigs =
-            lib.mapAttrsToList (job: hosts: {
-              job_name = job;
-              static_configs = map (scrapeTarget ports.${job}) hosts;
-            })
+            lib.mapAttrsToList (job: hosts:
+              {
+                job_name = job;
+                static_configs = map (scrapeTarget ports.${job}) hosts;
+              }
+              // jobSettings.${job} or {})
             cfg.targets;
         };
 

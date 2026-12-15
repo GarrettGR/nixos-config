@@ -108,6 +108,7 @@ in {
         m.nixos.nvidia-gpu-exporter
         m.nixos.smartctl-exporter
         m.nixos.process-exporter
+        m.nixos.pdu-exporter
       ];
       homeModules = [
         m.homeManager.linux
